@@ -1,0 +1,13 @@
+{
+  "display_name": "Sauma Bridge",
+  "description": "Local HTTP/SSE + universal ACP companion daemon on port 8787 for the Sauma iPhone app.",
+  "command": "node",
+  "args": [
+    "C:\\Tools\\sauma_app\\server\\src\\index.mjs",
+    "--no-qr"
+  ],
+  "env": {
+    "SAUMA_DATA_DIR": "C:\\Tools\\sauma_app\\data"
+  },
+  "restart_policy": "always"
+}

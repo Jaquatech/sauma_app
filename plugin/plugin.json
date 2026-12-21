@@ -1,0 +1,18 @@
+{
+  "name": "sauma",
+  "displayName": "Sauma",
+  "version": "1.2.0",
+  "description": "Runs the local Sauma companion bridge in the background so the Sauma iPhone app (si.sauma.app) can control Antigravity Desktop and local ACP agents over LAN or Tailscale.",
+  "logo": "assets/logo.png",
+  "author": {
+    "name": "Jan Romppanen",
+    "url": "https://sauma.si"
+  },
+  "homepage": "https://sauma.si",
+  "repository": "https://github.com/Jaquatech/sauma_app",
+  "suggestedPrompts": [
+    "Check Sauma Bridge status and show the local pairing URL",
+    "Verify Sauma plugin sidecar is running on port 8787",
+    "List active ACP agents detected by Sauma Bridge"
+  ]
+}

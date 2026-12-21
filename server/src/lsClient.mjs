@@ -410,12 +410,18 @@ export class AntigravityLSClient {
   async sendMessage({ conversationId, promptText, model, title } = {}) {
     const conn = await this.discover();
     const exePath = this.resolveAgentApiExe();
+    const isSidecar = Boolean(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR);
     const env = {
       ...process.env,
-      ANTIGRAVITY_LS_ADDRESS: conn.address,
-      ANTIGRAVITY_CSRF_TOKEN: conn.csrfToken,
+      ANTIGRAVITY_LS_ADDRESS:
+        isSidecar && process.env.ANTIGRAVITY_LS_ADDRESS
+          ? process.env.ANTIGRAVITY_LS_ADDRESS
+          : conn.address,
+      ANTIGRAVITY_CSRF_TOKEN:
+        isSidecar && process.env.ANTIGRAVITY_CSRF_TOKEN
+          ? process.env.ANTIGRAVITY_CSRF_TOKEN
+          : conn.csrfToken,
     };
-    const isSidecar = Boolean(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR);
 
     if (isSidecar) {
       const asUserArgs = ["agentapi", "send-message", "--as-user"];

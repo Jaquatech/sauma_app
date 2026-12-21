@@ -225,6 +225,20 @@ test("Sauma Bridge HTTP API, QR pairing exchange, SQLite delta sync, ACP runner 
   assert.equal(ping.serverFingerprint, "deadbeef01234567");
   assert.equal(ping.machineName, "TEST-HOST");
 
+  // 1b. Localhost pairing page and QR PNG endpoint
+  const homeRes = await fetch(`${baseUrl}/`);
+  assert.equal(homeRes.status, 200);
+  assert.match(homeRes.headers.get("content-type") || "", /text\/html/);
+  const homeHtml = await homeRes.text();
+  assert.match(homeHtml, /Sauma Bridge/);
+  assert.match(homeHtml, /\/pair\/qr\.png/);
+
+  const qrPngRes = await fetch(`${baseUrl}/pair/qr.png`);
+  assert.equal(qrPngRes.status, 200);
+  assert.match(qrPngRes.headers.get("content-type") || "", /image\/png/);
+  const qrPngBuf = Buffer.from(await qrPngRes.arrayBuffer());
+  assert.deepEqual(Array.from(qrPngBuf.subarray(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
+
   // 2. Protected route rejects missing token
   const unauthRes = await fetch(`${baseUrl}/api/status`);
   assert.equal(unauthRes.status, 401);

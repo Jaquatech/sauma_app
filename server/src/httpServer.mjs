@@ -3,7 +3,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import { getLanAddresses } from "./config.mjs";
 import { PairingManager } from "./pairing.mjs";
-import { renderQrTerminal } from "./qr.mjs";
+import { renderQrTerminal, renderQrPng } from "./qr.mjs";
 import { SaumaSyncDB } from "./syncDb.mjs";
 import { AcpManager, detectAgents } from "./acpAdapter.mjs";
 import { LogRingBuffer, CommandHistory, getSystemTelemetry } from "./diagnostics.mjs";
@@ -102,6 +102,19 @@ function extractToken(req, url) {
   return "";
 }
 
+function isLoopbackRequest(req) {
+  const remote = req.socket?.remoteAddress || "";
+  return remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function writeSseEvent(res, eventName, data) {
   res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
 }
@@ -158,6 +171,105 @@ export function createBridgeServer({
     }
 
     try {
+      // Localhost pairing QR PNG (loopback only)
+      if (req.method === "GET" && pathname === "/pair/qr.png") {
+        if (!isLoopbackRequest(req)) {
+          sendJson(res, 403, {
+            error: "Pairing QR is only accessible from localhost (127.0.0.1)",
+          });
+          return;
+        }
+        const lanAddresses = getLanAddresses();
+        const primaryIp = lanAddresses[0]?.address || "127.0.0.1";
+        const actualPort = server.address()?.port || config.port;
+        const pairingUri = pairingManager.buildPairingUri({
+          host: primaryIp,
+          port: actualPort,
+        });
+        const png = renderQrPng(pairingUri, 6, 4);
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "image/png");
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("Content-Length", png.length);
+        res.end(png);
+        return;
+      }
+
+      // Localhost pairing web page
+      if (req.method === "GET" && pathname === "/") {
+        if (!isLoopbackRequest(req)) {
+          sendJson(res, 200, {
+            service: "sauma-bridge",
+            ok: true,
+            note: "Open http://127.0.0.1:8787 on the host computer to pair a device.",
+          });
+          return;
+        }
+        const lanAddresses = getLanAddresses();
+        const primaryIp = lanAddresses[0]?.address || "127.0.0.1";
+        const actualPort = server.address()?.port || config.port;
+        const pairingUri = pairingManager.buildPairingUri({
+          host: primaryIp,
+          port: actualPort,
+        });
+        const sidecarMode = Boolean(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR);
+        const modeLabel = sidecarMode
+          ? "Antigravity Plugin Sidecar (--as-user)"
+          : "Standalone CLI";
+        const urlItems = lanAddresses
+          .map((addr) => {
+            const tag = addr.isTailscale
+              ? "Tailscale"
+              : addr.isVirtual
+              ? "Virtual"
+              : "LAN";
+            return `<li><code>http://${escapeHtml(addr.address)}:${actualPort}</code> <span class="tag">${tag}</span> <span class="iface">${escapeHtml(addr.interface)}</span></li>`;
+          })
+          .join("\n");
+        const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Sauma Bridge — Pairing</title>
+  <style>
+    body{margin:0;padding:32px 16px;background:#141413;color:#f5f4f0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;display:flex;justify-content:center}
+    main{max-width:560px;width:100%;background:#1e1e1c;border:1px solid #30302d;border-radius:16px;padding:28px;box-sizing:border-box}
+    h1{margin:0 0 6px;font-size:22px;font-weight:600}
+    .sub{margin:0 0 20px;color:#a8a69e;font-size:14px}
+    .pill{display:inline-block;padding:4px 10px;border-radius:999px;background:#2a2926;border:1px solid #3e3c37;color:#d97757;font-size:12px;margin-bottom:18px}
+    .qr{display:flex;justify-content:center;padding:18px;background:#fff;border-radius:12px;margin:12px 0 20px}
+    .qr img{display:block;image-rendering:pixelated}
+    ul{margin:8px 0 18px;padding-left:18px;font-size:13px;line-height:1.7}
+    .tag{color:#7cc5a2;font-size:12px;margin-left:4px}
+    .iface{color:#8c8a82;font-size:12px}
+    code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;background:#141413;padding:2px 6px;border-radius:6px;word-break:break-all}
+    .uri{display:block;padding:10px 12px;margin-top:8px;border:1px solid #30302d;border-radius:8px;background:#141413;color:#d8d6ce}
+    .meta{font-size:12px;color:#8c8a82;margin-top:18px}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Sauma Bridge</h1>
+    <p class="sub">Host: <strong>${escapeHtml(config.machineName)}</strong></p>
+    <div class="pill">${escapeHtml(modeLabel)}</div>
+    <div class="qr"><img src="/pair/qr.png" alt="Sauma Pairing QR" width="240" height="240"></div>
+    <p style="margin:0 0 6px;font-size:13px;color:#d8d6ce">Scan this QR code inside the <strong>Sauma</strong> iPhone app to pair:</p>
+    <code class="uri">${escapeHtml(pairingUri)}</code>
+    <p style="margin:18px 0 4px;font-size:13px;color:#d8d6ce">Reachable addresses:</p>
+    <ul>${urlItems || `<li><code>http://127.0.0.1:${actualPort}</code></li>`}</ul>
+    <p class="meta">Fingerprint: <code>${escapeHtml(config.serverFingerprint)}</code> · Port ${actualPort} · Localhost-only pairing page</p>
+  </main>
+</body>
+</html>`;
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        res.setHeader("Cache-Control", "no-store");
+        res.setHeader("Content-Length", Buffer.byteLength(html));
+        res.end(html);
+        return;
+      }
+
       // Unauthenticated health/discovery ping
       if (req.method === "GET" && pathname === "/api/ping") {
         sendJson(res, 200, {
@@ -221,6 +333,7 @@ export function createBridgeServer({
           lsError,
           projectCount: projects.length,
           syncEngine: syncDb.engine,
+          sidecarMode: Boolean(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR),
           serverFingerprint: config.serverFingerprint,
           serverTime: new Date().toISOString(),
         });
