@@ -1,8 +1,9 @@
 import SwiftUI
 import SaumaCore
 
-/// Clean Claude-inspired sidebar drawer (flat, box-free typography) with machine switcher,
-/// newest-first project filtering, and calm chat history.
+/// Clean Claude-inspired sidebar drawer (flat, box-free typography):
+/// Machine switcher at top (with New Chat icon on right), Agent dropdown pill replacing the old
+/// New Chat banner, newest-first Projects list, and calm chat history.
 struct SidebarDrawerView: View {
     @Bindable var viewModel: AppViewModel
     let isCompactOverlay: Bool
@@ -21,7 +22,7 @@ struct SidebarDrawerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Top Machine & Remote Control Instance Switcher (flat, clean, bigger hit areas)
+            // Top Machine Switcher + subtle New Chat icon + Close
             HStack(spacing: 8) {
                 Menu {
                     if !viewModel.profiles.isEmpty {
@@ -92,7 +93,8 @@ struct SidebarDrawerView: View {
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
                             if let status = viewModel.serverStatus {
-                                Text(status.lsConnected ? "v\(status.lsVersion ?? "?") • \(status.projectCount) projects" : "LS offline")
+                                let pCount = viewModel.projectsForSelectedAgent.count
+                                Text(status.lsConnected ? "v\(status.lsVersion ?? "?") • \(pCount) projects" : "\(pCount) projects")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             } else if viewModel.isConnecting {
@@ -111,19 +113,6 @@ struct SidebarDrawerView: View {
                 .buttonStyle(.plain)
 
                 Spacer()
-
-                Button {
-                    onAddConnection()
-                    if isCompactOverlay { onClose() }
-                } label: {
-                    Image(systemName: "plus.circle")
-                        .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Add New Connection")
 
                 if isCompactOverlay {
                     Button(action: onClose) {
@@ -148,22 +137,44 @@ struct SidebarDrawerView: View {
                     .padding(.bottom, 6)
             }
 
-            // Primary "+ New Chat" pill
-            Button {
-                onSelectNewChat()
-                if isCompactOverlay { onClose() }
+            // Agent Selector Pill (replaces the big "+ New Chat" bar; updates project list immediately)
+            Menu {
+                ForEach(viewModel.supportedAgentsOnMachine) { agent in
+                    Button {
+                        viewModel.selectedAgentId = agent.id
+                        viewModel.selectNewestProjectForAgent()
+                    } label: {
+                        HStack {
+                            Text(agent.name)
+                            if viewModel.selectedAgentId == agent.id {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+                if viewModel.supportedAgentsOnMachine.isEmpty {
+                    Button("Antigravity Desktop") {
+                        viewModel.selectedAgentId = "antigravity-desktop"
+                        viewModel.selectNewestProjectForAgent()
+                    }
+                }
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: "plus")
+                    Image(systemName: "cpu")
+                        .font(.subheadline)
+                        .foregroundStyle(ClaudeTheme.accent)
+                    Text(viewModel.agentDisplayName(for: viewModel.selectedAgentId))
                         .font(.subheadline.weight(.semibold))
-                    Text("New Chat")
-                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
                     Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                .background(ClaudeTheme.accent)
+                .background(ClaudeTheme.userBubble(colorScheme))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             }
             .buttonStyle(.plain)
@@ -228,20 +239,16 @@ struct SidebarDrawerView: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
 
-            // Scrollable Projects (newest up) + Threads (flat, calm rows)
+            // Scrollable Projects (newest up for selected Agent) + Threads (flat, calm rows)
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if !viewModel.projects.isEmpty {
+                    let agentProjects = viewModel.sortedProjectsByRecentActivity
+                    if !agentProjects.isEmpty {
                         VStack(alignment: .leading, spacing: 2) {
                             sectionHeader("PROJECTS")
-                            projectRow(title: "All Projects", projectId: nil, count: nil)
-                            ForEach(viewModel.sortedProjectsByRecentActivity) { project in
-                                let chatCount = viewModel.conversations(forProject: project, agentId: nil).count
-                                projectRow(
-                                    title: project.name,
-                                    projectId: project.id,
-                                    count: chatCount > 0 ? chatCount : nil
-                                )
+                            allProjectsRow
+                            ForEach(agentProjects) { project in
+                                projectRow(project)
                             }
                         }
                     }
@@ -345,26 +352,21 @@ struct SidebarDrawerView: View {
             .padding(.bottom, 2)
     }
 
-    private func projectRow(title: String, projectId: String?, count: Int?) -> some View {
-        let isSelected = viewModel.selectedProjectId == projectId
+    private var allProjectsRow: some View {
+        let isSelected = viewModel.selectedProjectId == nil
         return Button {
-            viewModel.selectProject(projectId)
+            viewModel.selectProject(nil)
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: projectId == nil ? "tray.full" : "folder")
+                Image(systemName: "tray.full")
                     .font(.caption)
                     .foregroundStyle(isSelected ? ClaudeTheme.accent : .secondary)
                     .frame(width: 16)
-                Text(title)
+                Text("All Projects")
                     .font(.subheadline.weight(isSelected ? .semibold : .regular))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 Spacer()
-                if let count {
-                    Text("\(count)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
@@ -374,6 +376,65 @@ struct SidebarDrawerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private func projectRow(_ project: AGProject) -> some View {
+        let projectChats = viewModel.conversations(forProject: project, agentId: viewModel.selectedAgentId)
+        let isSelected = viewModel.selectedProjectId == project.id
+
+        return HStack(spacing: 4) {
+            Button {
+                viewModel.selectProject(project.id)
+                if projectChats.count == 1, let only = projectChats.first {
+                    // Single chat in project -> open immediately and close drawer
+                    onSelectConversation(only.id)
+                    if isCompactOverlay { onClose() }
+                } else if projectChats.isEmpty {
+                    onSelectNewChat()
+                    if isCompactOverlay { onClose() }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "folder")
+                        .font(.caption)
+                        .foregroundStyle(isSelected ? ClaudeTheme.accent : .secondary)
+                        .frame(width: 16)
+                    Text(project.name)
+                        .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Spacer()
+                    if !projectChats.isEmpty {
+                        Text("\(projectChats.count)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            // For projects with 2+ chats, tapping the arrow jumps straight to the latest chat
+            if projectChats.count > 1, let latest = projectChats.first {
+                Button {
+                    viewModel.selectProject(project.id)
+                    onSelectConversation(latest.id)
+                    if isCompactOverlay { onClose() }
+                } label: {
+                    Image(systemName: "arrow.right.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundStyle(ClaudeTheme.accent.opacity(0.85))
+                        .padding(.leading, 4)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Continue latest chat in \(project.name)")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(isSelected ? ClaudeTheme.userBubble(colorScheme) : Color.clear)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 6)
     }
 
     private func threadRow(_ conv: AGConversation) -> some View {
