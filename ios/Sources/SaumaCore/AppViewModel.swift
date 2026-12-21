@@ -15,7 +15,7 @@ public final class AppViewModel {
     // Multi-agent (ACP + Antigravity Desktop) state
     public var agents: [AGAgentInfo] = []
     public var selectedAgentId: String = "antigravity-desktop" {
-        didSet { UserDefaults.standard.set(selectedAgentId, forKey: "silmu.pref.selectedAgentId") }
+        didSet { UserDefaults.standard.set(selectedAgentId, forKey: "sauma.pref.selectedAgentId") }
     }
 
     // Projects & conversations state
@@ -43,16 +43,16 @@ public final class AppViewModel {
 
     // Preferences & Diagnostics
     public var appearanceMode: AGAppearanceMode = .system {
-        didSet { UserDefaults.standard.set(appearanceMode.rawValue, forKey: "silmu.pref.appearance") }
+        didSet { UserDefaults.standard.set(appearanceMode.rawValue, forKey: "sauma.pref.appearance") }
     }
     public var useSerifResponses: Bool = false {
-        didSet { UserDefaults.standard.set(useSerifResponses, forKey: "silmu.pref.serifResponses") }
+        didSet { UserDefaults.standard.set(useSerifResponses, forKey: "sauma.pref.serifResponses") }
     }
     public var isDesktopMode: Bool = false {
-        didSet { UserDefaults.standard.set(isDesktopMode, forKey: "silmu.pref.desktopMode") }
+        didSet { UserDefaults.standard.set(isDesktopMode, forKey: "sauma.pref.desktopMode") }
     }
     public var notificationsEnabled: Bool = true {
-        didSet { UserDefaults.standard.set(notificationsEnabled, forKey: "silmu.pref.notifications") }
+        didSet { UserDefaults.standard.set(notificationsEnabled, forKey: "sauma.pref.notifications") }
     }
 
     public var showSplashOverlay: Bool = false
@@ -61,23 +61,23 @@ public final class AppViewModel {
     public var onConversationTurnCompleted: ((AGConversation) -> Void)?
 
     private let store: ConnectionStore
-    private var apiClient: SilmuAPIClient?
+    private var apiClient: SaumaAPIClient?
     private var streamTask: Task<Void, Never>?
     private var lastRunStates: [String: String] = [:]
     private var demoSnapshots: [String: ConversationSnapshot] = [:]
 
     public init(store: ConnectionStore = ConnectionStore()) {
         self.store = store
-        if let rawAppearance = UserDefaults.standard.string(forKey: "silmu.pref.appearance"),
+        if let rawAppearance = UserDefaults.standard.string(forKey: "sauma.pref.appearance"),
            let mode = AGAppearanceMode(rawValue: rawAppearance) {
             self.appearanceMode = mode
         }
-        self.useSerifResponses = UserDefaults.standard.bool(forKey: "silmu.pref.serifResponses")
-        self.isDesktopMode = UserDefaults.standard.bool(forKey: "silmu.pref.desktopMode")
-        if UserDefaults.standard.object(forKey: "silmu.pref.notifications") != nil {
-            self.notificationsEnabled = UserDefaults.standard.bool(forKey: "silmu.pref.notifications")
+        self.useSerifResponses = UserDefaults.standard.bool(forKey: "sauma.pref.serifResponses")
+        self.isDesktopMode = UserDefaults.standard.bool(forKey: "sauma.pref.desktopMode")
+        if UserDefaults.standard.object(forKey: "sauma.pref.notifications") != nil {
+            self.notificationsEnabled = UserDefaults.standard.bool(forKey: "sauma.pref.notifications")
         }
-        if let savedAgent = UserDefaults.standard.string(forKey: "silmu.pref.selectedAgentId"), !savedAgent.isEmpty {
+        if let savedAgent = UserDefaults.standard.string(forKey: "sauma.pref.selectedAgentId"), !savedAgent.isEmpty {
             self.selectedAgentId = savedAgent
         }
 
@@ -95,10 +95,10 @@ public final class AppViewModel {
             self.instances = cached.instances
         }
         if let profile = activeProfile {
-            self.apiClient = SilmuAPIClient(baseURL: profile.baseURL, authToken: profile.authToken)
+            self.apiClient = SaumaAPIClient(baseURL: profile.baseURL, authToken: profile.authToken)
             self.showSplashOverlay = true
         }
-        recordClientLog("INFO", "Initialized Silmu v\(AppVersion.current) (\(loaded.count) saved machine(s))")
+        recordClientLog("INFO", "Initialized Sauma v\(AppVersion.current) (\(loaded.count) saved machine(s))")
     }
 
     public func recordClientLog(_ level: String, _ message: String) {
@@ -159,7 +159,7 @@ public final class AppViewModel {
         selectedConversationId = nil
         activeSnapshot = nil
         if let profile = activeProfile {
-            apiClient = SilmuAPIClient(baseURL: profile.baseURL, authToken: profile.authToken)
+            apiClient = SaumaAPIClient(baseURL: profile.baseURL, authToken: profile.authToken)
             Task { await connectAndRefresh() }
         } else {
             apiClient = nil
@@ -169,7 +169,7 @@ public final class AppViewModel {
 
     public func exportableLogsText(serverDiagnostics: AGDiagnosticsResponse?) -> String {
         var lines: [String] = []
-        lines.append("=== Silmu iOS Diagnostics ===")
+        lines.append("=== Sauma iOS Diagnostics ===")
         lines.append("Version: v\(AppVersion.current) | DemoMode: \(isDemoMode)")
         if let profile = activeProfile {
             lines.append("Machine: \(profile.name) (\(profile.baseURL))")
@@ -196,7 +196,7 @@ public final class AppViewModel {
         return lines.joined(separator: "\n")
     }
 
-    public var currentClient: SilmuAPIClient? {
+    public var currentClient: SaumaAPIClient? {
         apiClient
     }
 
@@ -260,7 +260,7 @@ public final class AppViewModel {
             activeProfile = profiles.first
             store.saveActiveProfileID(activeProfile?.id)
             if let activeProfile {
-                apiClient = SilmuAPIClient(baseURL: activeProfile.baseURL, authToken: activeProfile.authToken)
+                apiClient = SaumaAPIClient(baseURL: activeProfile.baseURL, authToken: activeProfile.authToken)
             } else {
                 apiClient = nil
                 serverStatus = nil
@@ -278,7 +278,7 @@ public final class AppViewModel {
         demoSnapshots = [:]
         activeProfile = profile
         store.saveActiveProfileID(profile.id)
-        apiClient = SilmuAPIClient(baseURL: profile.baseURL, authToken: profile.authToken)
+        apiClient = SaumaAPIClient(baseURL: profile.baseURL, authToken: profile.authToken)
         selectedConversationId = nil
         activeSnapshot = nil
         Task {
@@ -287,14 +287,14 @@ public final class AppViewModel {
     }
 
     public func pairWithQRTicket(_ ticket: QRPairingTicket) async throws -> MachineProfile {
-        let profile = try await SilmuAPIClient.exchangePairingCode(ticket: ticket)
+        let profile = try await SaumaAPIClient.exchangePairingCode(ticket: ticket)
         addOrUpdateProfile(profile, activate: true)
         recordClientLog("INFO", "Paired '\(profile.name)' via QR code")
         return profile
     }
 
     public func testConnection(baseURL: String, authToken: String) async throws -> ServerStatus {
-        let client = SilmuAPIClient(baseURL: baseURL, authToken: authToken)
+        let client = SaumaAPIClient(baseURL: baseURL, authToken: authToken)
         return try await client.getStatus()
     }
 
@@ -428,7 +428,7 @@ public final class AppViewModel {
     }
 
     private func streamSafely(
-        client: SilmuAPIClient,
+        client: SaumaAPIClient,
         conversationId: String,
         initialSeq: Int
     ) -> AsyncStream<ConversationSnapshot> {
@@ -490,7 +490,7 @@ public final class AppViewModel {
                 id: "\(id)_a_1",
                 stepIndex: 1,
                 role: "assistant",
-                text: "Demo response from **\(agentDisplayName(for: resolvedAgent))**:\n\nThis offline preview mirrors how Silmu displays streamed responses, collapsed tool cards, and workspace context once paired with `npx -y silmu-bridge`.",
+                text: "Demo response from **\(agentDisplayName(for: resolvedAgent))**:\n\nThis offline preview mirrors how Sauma displays streamed responses, collapsed tool cards, and workspace context once paired with `npx -y sauma-bridge`.",
                 thinking: "Generating offline demo reply.",
                 toolCalls: [AGToolCall(id: "demo_tc", name: "demo_preview", summary: "offline")],
                 model: resolvedAgent,
@@ -541,7 +541,7 @@ public final class AppViewModel {
                 id: "\(convId)_a_\(nextIdx + 1)",
                 stepIndex: nextIdx + 1,
                 role: "assistant",
-                text: "Demo reply from **\(agentDisplayName(for: snap.conversation.agentId))**: received `\(trimmed)`.\n\nPair a real Mac, Windows, or Linux computer via `npx -y silmu-bridge` to run live coding sessions.",
+                text: "Demo reply from **\(agentDisplayName(for: snap.conversation.agentId))**: received `\(trimmed)`.\n\nPair a real Mac, Windows, or Linux computer via `npx -y sauma-bridge` to run live coding sessions.",
                 toolCalls: [AGToolCall(id: "tc_\(nextIdx)", name: "local_bridge", summary: "demo")],
                 model: snap.conversation.agentId,
                 createdAt: now
@@ -800,11 +800,11 @@ public final class AppViewModel {
         recordClientLog("INFO", "Imported local settings backup (\(profiles.count) machine(s))")
     }
 
-    /// Removes ALL local Silmu settings, Keychain tokens, SilmuVault files, logs, and temp files.
+    /// Removes ALL local Sauma settings, Keychain tokens, SaumaVault files, logs, and temp files.
     public func wipeAllLocalSettingsFromPhone() {
         stopStream()
         let ids = profiles.map(\.id)
-        store.wipeAllLocalSilmuData(knownProfileIDs: ids)
+        store.wipeAllLocalSaumaData(knownProfileIDs: ids)
 
         isDemoMode = false
         demoSnapshots = [:]

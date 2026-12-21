@@ -1,4 +1,4 @@
 version: 1
-bundleID: io.silmu.app
+bundleID: si.sauma.app
 infoPath: Info.plist
 iconPath: Resources/AppIcon.png

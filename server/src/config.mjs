@@ -11,7 +11,7 @@ export const DEFAULT_DATA_DIR = path.join(REPO_ROOT, "data");
 export function loadConfig(overrides = {}) {
   const dataDir =
     overrides.dataDir ||
-    process.env.SILMU_DATA_DIR ||
+    process.env.SAUMA_DATA_DIR ||
     process.env.AG_BRIDGE_DATA_DIR ||
     DEFAULT_DATA_DIR;
   const attachmentsDir = path.join(dataDir, "attachments");
@@ -31,7 +31,7 @@ export function loadConfig(overrides = {}) {
   let changed = false;
   let authToken =
     overrides.authToken ||
-    process.env.SILMU_TOKEN ||
+    process.env.SAUMA_TOKEN ||
     process.env.AG_BRIDGE_TOKEN ||
     persisted.authToken ||
     "";
@@ -43,7 +43,7 @@ export function loadConfig(overrides = {}) {
 
   let serverFingerprint =
     overrides.serverFingerprint ||
-    process.env.SILMU_FINGERPRINT ||
+    process.env.SAUMA_FINGERPRINT ||
     persisted.serverFingerprint ||
     "";
   if (!serverFingerprint) {
@@ -58,18 +58,18 @@ export function loadConfig(overrides = {}) {
 
   const host =
     overrides.host ||
-    process.env.SILMU_HOST ||
+    process.env.SAUMA_HOST ||
     process.env.AG_BRIDGE_HOST ||
     persisted.host ||
     "0.0.0.0";
   const port = Number(
     overrides.port !== undefined
       ? overrides.port
-      : process.env.SILMU_PORT || process.env.AG_BRIDGE_PORT || persisted.port || 8787
+      : process.env.SAUMA_PORT || process.env.AG_BRIDGE_PORT || persisted.port || 8787
   );
   const machineName =
     overrides.machineName ||
-    process.env.SILMU_MACHINE_NAME ||
+    process.env.SAUMA_MACHINE_NAME ||
     process.env.AG_MACHINE_NAME ||
     persisted.machineName ||
     os.hostname();
@@ -77,7 +77,7 @@ export function loadConfig(overrides = {}) {
   const shouldPersist =
     changed &&
     !overrides.authToken &&
-    !process.env.SILMU_TOKEN &&
+    !process.env.SAUMA_TOKEN &&
     !process.env.AG_BRIDGE_TOKEN;
   if (shouldPersist || (changed && !overrides.dataDir)) {
     const toSave = {
@@ -99,7 +99,7 @@ export function loadConfig(overrides = {}) {
     dataDir,
     attachmentsDir,
     configPath,
-    syncDbPath: path.join(dataDir, "silmu-sync.sqlite"),
+    syncDbPath: path.join(dataDir, "sauma-sync.sqlite"),
   };
 }
 

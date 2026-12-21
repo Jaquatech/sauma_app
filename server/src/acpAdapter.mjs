@@ -235,7 +235,7 @@ class AcpProcessClient {
       clientCapabilities: {
         fs: { readTextFile: true, writeTextFile: true },
       },
-      clientInfo: { name: "silmu-bridge", version: "1.2.0" },
+      clientInfo: { name: "sauma-bridge", version: "1.2.0" },
     });
 
     const sessionRes = await this.request("session/new", {

@@ -10,8 +10,8 @@ public enum HandoffAction: Sendable, Equatable {
 }
 
 public enum HandoffLinkParser {
-    /// Parses `silmu://pair?v=1&host=...&port=8787&code=...&fp=...`, direct `silmu://pair?url=...&token=...`,
-    /// legacy `antigravity://pair?...`, `silmu://chat/<id>`, or Remote Control URLs.
+    /// Parses `sauma://pair?v=1&host=...&port=8787&code=...&fp=...`, direct `sauma://pair?url=...&token=...`,
+    /// legacy `antigravity://pair?...`, `sauma://chat/<id>`, or Remote Control URLs.
     public static func parse(_ raw: String) -> HandoffAction? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -26,7 +26,7 @@ public enum HandoffLinkParser {
         guard let components = URLComponents(string: trimmed) else { return nil }
         let scheme = components.scheme?.lowercased() ?? ""
 
-        if scheme == "silmu" || scheme == "antigravity" {
+        if scheme == "sauma" || scheme == "antigravity" {
             let host = components.host?.lowercased() ?? ""
             if host == "chat" || host == "conversation" {
                 let pathId = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -73,11 +73,11 @@ public enum PairingParser {
         }
     }
 
-    /// Parses QR pairing code tickets like `silmu://pair?v=1&host=HOST&port=8787&code=CODE&fp=FP&name=NAME`.
+    /// Parses QR pairing code tickets like `sauma://pair?v=1&host=HOST&port=8787&code=CODE&fp=FP&name=NAME`.
     public static func parseTicket(_ raw: String) -> QRPairingTicket? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = trimmed.lowercased()
-        guard lower.hasPrefix("silmu://pair"),
+        guard lower.hasPrefix("sauma://pair"),
               let components = URLComponents(string: trimmed),
               let items = components.queryItems else {
             return nil
@@ -94,13 +94,13 @@ public enum PairingParser {
         return QRPairingTicket(host: host, port: port, code: code, fingerprint: fp, name: name, useTLS: useTLS)
     }
 
-    /// Parses direct `silmu://pair?url=...&token=...&name=...`, legacy `antigravity://pair?...`, or `/api/pairing` JSON.
+    /// Parses direct `sauma://pair?url=...&token=...&name=...`, legacy `antigravity://pair?...`, or `/api/pairing` JSON.
     public static func parse(_ raw: String) -> MachineProfile? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let lower = trimmed.lowercased()
 
-        if (lower.hasPrefix("silmu://pair") || lower.hasPrefix("antigravity://pair")),
+        if (lower.hasPrefix("sauma://pair") || lower.hasPrefix("antigravity://pair")),
            let components = URLComponents(string: trimmed),
            let items = components.queryItems {
             let map = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
@@ -108,7 +108,7 @@ public enum PairingParser {
                   let token = map["token"], !token.isEmpty else {
                 return nil
             }
-            let name = (map["name"]?.isEmpty == false) ? map["name"]! : "Silmu Host"
+            let name = (map["name"]?.isEmpty == false) ? map["name"]! : "Sauma Host"
             let fp = (map["fp"]?.isEmpty == false) ? map["fp"] : nil
             return MachineProfile(name: name, baseURL: url, authToken: token, serverFingerprint: fp)
         }
@@ -126,7 +126,7 @@ public enum PairingParser {
                 ?? decoded.lanUrls?.first?.url
             guard let url = preferredURL, !url.isEmpty else { return nil }
             return MachineProfile(
-                name: decoded.machineName ?? "Silmu Host",
+                name: decoded.machineName ?? "Sauma Host",
                 baseURL: url,
                 authToken: token,
                 serverFingerprint: decoded.serverFingerprint
@@ -140,20 +140,20 @@ public enum PairingParser {
 public final class ConnectionStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private let vaultDirectory: URL
-    private let profilesKey = "silmu.machine.profiles.v1"
-    private let activeIDKey = "silmu.machine.activeID.v1"
-    private let keychainService = "io.silmu.app.tokens"
+    private let profilesKey = "sauma.machine.profiles.v1"
+    private let activeIDKey = "sauma.machine.activeID.v1"
+    private let keychainService = "si.sauma.app.tokens"
 
     private static let knownPrefKeys: [String] = [
-        "silmu.machine.profiles.v1",
-        "silmu.machine.activeID.v1",
-        "silmu.pref.appearance",
-        "silmu.pref.desktopMode",
-        "silmu.pref.notifications",
-        "silmu.pref.serifResponses",
-        "silmu.pref.defaultModel",
-        "silmu.pref.defaultEffort",
-        "silmu.pref.selectedAgentId",
+        "sauma.machine.profiles.v1",
+        "sauma.machine.activeID.v1",
+        "sauma.pref.appearance",
+        "sauma.pref.desktopMode",
+        "sauma.pref.notifications",
+        "sauma.pref.serifResponses",
+        "sauma.pref.defaultModel",
+        "sauma.pref.defaultEffort",
+        "sauma.pref.selectedAgentId",
     ]
 
     public init(defaults: UserDefaults = .standard, vaultDirectory: URL? = nil) {
@@ -163,7 +163,7 @@ public final class ConnectionStore: @unchecked Sendable {
         } else {
             let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 ?? FileManager.default.temporaryDirectory
-            self.vaultDirectory = appSupport.appendingPathComponent("SilmuVault", isDirectory: true)
+            self.vaultDirectory = appSupport.appendingPathComponent("SaumaVault", isDirectory: true)
         }
     }
 
@@ -263,8 +263,8 @@ public final class ConnectionStore: @unchecked Sendable {
         )
     }
 
-    /// Completely wipes all locally stored Silmu settings, Keychain tokens, SilmuVault files, and caches.
-    public func wipeAllLocalSilmuData(knownProfileIDs: [UUID]) {
+    /// Completely wipes all locally stored Sauma settings, Keychain tokens, SaumaVault files, and caches.
+    public func wipeAllLocalSaumaData(knownProfileIDs: [UUID]) {
         for id in knownProfileIDs {
             deleteToken(for: id)
         }
@@ -274,7 +274,7 @@ public final class ConnectionStore: @unchecked Sendable {
             defaults.removeObject(forKey: key)
         }
         for key in defaults.dictionaryRepresentation().keys
-        where key.hasPrefix("silmu.") || key.hasPrefix("antigravity.") || key.hasPrefix("ag.pref.") {
+        where key.hasPrefix("sauma.") || key.hasPrefix("antigravity.") || key.hasPrefix("ag.pref.") {
             defaults.removeObject(forKey: key)
         }
         defaults.synchronize()

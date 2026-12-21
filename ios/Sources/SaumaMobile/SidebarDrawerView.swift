@@ -1,5 +1,5 @@
 import SwiftUI
-import SilmuCore
+import SaumaCore
 
 /// Clean Claude-inspired sidebar drawer with Remote Control machine & instance switcher,
 /// project filtering, update pill, and calm typography-led chat history.

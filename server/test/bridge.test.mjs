@@ -8,7 +8,7 @@ import { AntigravityLSClient } from "../src/lsClient.mjs";
 import { AttachmentStore } from "../src/attachments.mjs";
 import { PairingManager } from "../src/pairing.mjs";
 import { encodeQrMatrix, renderQrTerminal, renderQrBmp, renderQrPng } from "../src/qr.mjs";
-import { SilmuSyncDB } from "../src/syncDb.mjs";
+import { SaumaSyncDB } from "../src/syncDb.mjs";
 import { AcpManager } from "../src/acpAdapter.mjs";
 import { parseTranscriptText } from "../src/transcriptParser.mjs";
 import { redactSensitive } from "../src/diagnostics.mjs";
@@ -118,7 +118,7 @@ test("redactSensitive masks bearer tokens, query tokens, and JSON secrets", () =
 });
 
 test("QR encoder produces valid matrix, terminal art, and 24-bit BMP", () => {
-  const payload = "silmu://pair?v=1&host=100.88.1.2&port=8787&code=K7M9P2X4&fp=1a2b3c4d5e6f7a8b";
+  const payload = "sauma://pair?v=1&host=100.88.1.2&port=8787&code=K7M9P2X4&fp=1a2b3c4d5e6f7a8b";
   const matrix = encodeQrMatrix(payload);
   assert.ok(matrix.length >= 21 && matrix.length === matrix[0].length);
   const term = renderQrTerminal(payload);
@@ -141,8 +141,8 @@ test("getLanAddresses prioritizes Tailscale over physical LAN over virtual adapt
   }
 });
 
-test("Silmu Bridge HTTP API, QR pairing exchange, SQLite delta sync, ACP runner & optional LS", async (t) => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "silmu-bridge-test-"));
+test("Sauma Bridge HTTP API, QR pairing exchange, SQLite delta sync, ACP runner & optional LS", async (t) => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "sauma-bridge-test-"));
   const mockAgentPath = path.join(tmpDir, "mock-acp-agent.mjs");
   fs.writeFileSync(mockAgentPath, MOCK_ACP_SCRIPT, "utf8");
 
@@ -156,7 +156,7 @@ test("Silmu Bridge HTTP API, QR pairing exchange, SQLite delta sync, ACP runner 
     machineName: "TEST-HOST",
   });
 
-  const syncDb = await new SilmuSyncDB(config.syncDbPath).init();
+  const syncDb = await new SaumaSyncDB(config.syncDbPath).init();
   const pairingManager = new PairingManager(config, { maxFailedAttempts: 5 });
   const customAgents = [
     {
@@ -192,12 +192,12 @@ test("Silmu Bridge HTTP API, QR pairing exchange, SQLite delta sync, ACP runner 
   const baseUrl = `http://127.0.0.1:${port}`;
   const authHeaders = { Authorization: `Bearer ${token}` };
 
-  // 1. Unauthenticated /api/ping returns silmu-bridge identity & fingerprint
+  // 1. Unauthenticated /api/ping returns sauma-bridge identity & fingerprint
   const pingRes = await fetch(`${baseUrl}/api/ping`);
   assert.equal(pingRes.status, 200);
   const ping = await pingRes.json();
   assert.equal(ping.ok, true);
-  assert.equal(ping.service, "silmu-bridge");
+  assert.equal(ping.service, "sauma-bridge");
   assert.equal(ping.serverFingerprint, "deadbeef01234567");
   assert.equal(ping.machineName, "TEST-HOST");
 
@@ -209,7 +209,7 @@ test("Silmu Bridge HTTP API, QR pairing exchange, SQLite delta sync, ACP runner 
   const pairingRes = await fetch(`${baseUrl}/api/pairing`, { headers: authHeaders });
   assert.equal(pairingRes.status, 200);
   const pairing = await pairingRes.json();
-  assert.match(pairing.pairingUri, /^silmu:\/\/pair\?v=1&/);
+  assert.match(pairing.pairingUri, /^sauma:\/\/pair\?v=1&/);
   assert.ok(pairing.qrTerminal.includes("█"));
 
   const badFpRes = await fetch(`${baseUrl}/api/pair/exchange`, {
@@ -331,7 +331,7 @@ test("Silmu Bridge HTTP API, QR pairing exchange, SQLite delta sync, ACP runner 
   assert.deepEqual(Buffer.from(await dlRes.arrayBuffer()), pngBytes);
 
   // Raw binary upload round-trip
-  const textPayload = Buffer.from("hello from Silmu iPhone!", "utf8");
+  const textPayload = Buffer.from("hello from Sauma iPhone!", "utf8");
   const rawUpRes = await fetch(`${baseUrl}/api/attachments/raw`, {
     method: "POST",
     headers: {

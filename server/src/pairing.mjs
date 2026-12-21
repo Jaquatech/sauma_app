@@ -60,21 +60,21 @@ export class PairingManager {
       port: String(port),
       code,
       fp: String(this.config.serverFingerprint || ""),
-      name: String(this.config.machineName || "Silmu Host"),
+      name: String(this.config.machineName || "Sauma Host"),
     });
-    return `silmu://pair?${params.toString()}`;
+    return `sauma://pair?${params.toString()}`;
   }
 
   buildDirectPairingUri({ url }) {
     const params = new URLSearchParams({
       url: String(url),
       token: String(this.config.authToken || ""),
-      name: String(this.config.machineName || "Silmu Host"),
+      name: String(this.config.machineName || "Sauma Host"),
     });
     if (this.config.serverFingerprint) {
       params.set("fp", String(this.config.serverFingerprint));
     }
-    return `silmu://pair?${params.toString()}`;
+    return `sauma://pair?${params.toString()}`;
   }
 
   exchange({ code, expectedFp, deviceName } = {}) {

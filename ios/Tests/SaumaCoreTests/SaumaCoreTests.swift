@@ -1,5 +1,5 @@
 import Foundation
-@testable import SilmuCore
+@testable import SaumaCore
 
 #if canImport(Testing)
 import Testing

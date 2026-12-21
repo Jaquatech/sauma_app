@@ -1,12 +1,12 @@
-# Silmu
+# Sauma
 
-**Silmu** (`io.silmu.app`) is a native SwiftUI iPhone client and local companion bridge (`silmu-bridge`) by **Softico Oy** for controlling coding agents running on your own Mac, Windows, or Linux computer.
+**Sauma** (`si.sauma.app`) is a native SwiftUI iPhone client and local companion bridge (`sauma-bridge`) by **Jan Romppanen** for controlling coding agents running on your own Mac, Windows, or Linux computer.
 
 - **Universal Agent Client Protocol (ACP):** Antigravity Desktop & CLI (`agy acp`), Claude Code (`@agentclientprotocol/claude-agent-acp`), Codex (`@zed-industries/codex-acp`), Gemini CLI (`@google/gemini-cli --acp`), and OpenCode (`opencode-ai acp`).
-- **One-Scan Terminal QR Pairing:** `silmu-bridge` prints a short-lived `silmu://pair?v=1&...` QR code verified with a SHA-256 server fingerprint.
-- **SQLite Delta Sync:** Backed by Node's built-in `node:sqlite` (`silmu-sync.sqlite`) with monotonic `seq` events and bottom-anchored SwiftUI chat scrolling (no scroll jumps during streaming).
-- **Zero-Cloud Privacy:** Direct device-to-computer connection over LAN, Tailscale, or Cloudflare Tunnel. Non-secret host settings stay on-device (`Application Support/SilmuVault/`), pairing tokens stay in the **iOS Keychain**, and everything can be cleared anytime via **Settings → Privacy & Reset → Remove All Settings**.
-- **Website & Privacy Policy:** https://silmu.io · https://silmu.io/privacy
+- **One-Scan Terminal QR Pairing:** `sauma-bridge` prints a short-lived `sauma://pair?v=1&...` QR code verified with a SHA-256 server fingerprint.
+- **SQLite Delta Sync:** Backed by Node's built-in `node:sqlite` (`sauma-sync.sqlite`) with monotonic `seq` events and bottom-anchored SwiftUI chat scrolling (no scroll jumps during streaming).
+- **Zero-Cloud Privacy:** Direct device-to-computer connection over LAN, Tailscale, or Cloudflare Tunnel. Non-secret host settings stay on-device (`Application Support/SaumaVault/`), pairing tokens stay in the **iOS Keychain**, and everything can be cleared anytime via **Settings → Privacy & Reset → Remove All Settings**.
+- **Website & Privacy Policy:** https://sauma.si · https://sauma.si/privacy
 
 ## Quick Start
 
@@ -14,11 +14,11 @@
 ```bash
 npm start
 # or once published:
-npx -y silmu-bridge
+npx -y sauma-bridge
 ```
 
 ### 2. Pair your iPhone
-Open **Silmu** on your iPhone, tap **Connect Computer (Scan QR)**, and scan the QR code printed in your terminal.
+Open **Sauma** on your iPhone, tap **Connect Computer (Scan QR)**, and scan the QR code printed in your terminal.
 
 Away from home or office, use **Tailscale** or a **Cloudflare Tunnel**.
 
@@ -33,7 +33,7 @@ npm test
 
 # Swift core tests on macOS (Apple Silicon)
 cd ios
-SILMU_MAC_RUNNER=1 swift run SilmuCoreSelfTest
+SAUMA_MAC_RUNNER=1 swift run SaumaCoreSelfTest
 ```
 
 ## Acknowledgements
@@ -44,4 +44,4 @@ SILMU_MAC_RUNNER=1 swift run SilmuCoreSelfTest
 
 ## Publisher
 
-**Softico Oy** · https://silmu.io
+**Jan Romppanen** · https://sauma.si

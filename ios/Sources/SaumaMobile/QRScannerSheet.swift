@@ -7,7 +7,7 @@ public struct QRScannerSheet: View {
     let onScanned: (String) -> Void
     @Environment(\.dismiss) private var dismiss
 
-    @State private var statusText = "Point your camera at the QR code printed by silmu-bridge."
+    @State private var statusText = "Point your camera at the QR code printed by sauma-bridge."
 
     public init(onScanned: @escaping (String) -> Void) {
         self.onScanned = onScanned
@@ -168,7 +168,7 @@ private final class QRScannerViewController: UIViewController, AVCaptureMetadata
             return
         }
         let lower = value.lowercased()
-        if lower.hasPrefix("silmu://pair") || lower.hasPrefix("antigravity://pair") {
+        if lower.hasPrefix("sauma://pair") || lower.hasPrefix("antigravity://pair") {
             didFinish = true
             session.stopRunning()
             onScanned?(value)

@@ -1,9 +1,9 @@
 import SwiftUI
-import SilmuCore
+import SaumaCore
 
 #if os(iOS)
 @main
-public struct SilmuApp: App {
+public struct SaumaApp: App {
     @State private var viewModel = AppViewModel()
 
     public init() {}
@@ -15,7 +15,7 @@ public struct SilmuApp: App {
     }
 }
 #else
-public struct SilmuRootContainer: View {
+public struct SaumaRootContainer: View {
     @State private var viewModel = AppViewModel()
 
     public init() {}

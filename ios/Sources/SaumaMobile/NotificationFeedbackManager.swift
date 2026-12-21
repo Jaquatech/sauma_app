@@ -1,6 +1,6 @@
 import Foundation
 import UserNotifications
-import SilmuCore
+import SaumaCore
 #if os(iOS) && canImport(UIKit)
 import UIKit
 #endif

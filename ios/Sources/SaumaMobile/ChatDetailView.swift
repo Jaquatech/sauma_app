@@ -1,7 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
-import SilmuCore
+import SaumaCore
 
 struct ChatDetailView: View {
     @Bindable var viewModel: AppViewModel

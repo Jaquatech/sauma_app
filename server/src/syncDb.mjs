@@ -95,7 +95,7 @@ function rowToMessage(row) {
   };
 }
 
-export class SilmuSyncDB {
+export class SaumaSyncDB {
   constructor(dbPath = ":memory:") {
     this.dbPath = dbPath;
     this.events = new EventEmitter();

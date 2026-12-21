@@ -1,5 +1,5 @@
 import SwiftUI
-import SilmuCore
+import SaumaCore
 
 /// Touch-first model + reasoning effort sheet inspired by antigravity-android's touch_model_menu.
 struct TouchModelMenuSheet: View {

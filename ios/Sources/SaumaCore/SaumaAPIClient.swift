@@ -66,7 +66,7 @@ private struct PairExchangeResponse: Decodable {
     let port: Int?
 }
 
-public actor SilmuAPIClient {
+public actor SaumaAPIClient {
     public let baseURL: String
     public let authToken: String
     private let session: URLSession
@@ -81,7 +81,7 @@ public actor SilmuAPIClient {
 
     public static func exchangePairingCode(
         ticket: QRPairingTicket,
-        deviceName: String = "Silmu iPhone",
+        deviceName: String = "Sauma iPhone",
         session: URLSession = .shared
     ) async throws -> MachineProfile {
         let baseURL = MachineProfile.normalizeBaseURL(ticket.baseURL)
@@ -547,4 +547,4 @@ public actor SilmuAPIClient {
     }
 }
 
-public typealias AntigravityAPIClient = SilmuAPIClient
+public typealias AntigravityAPIClient = SaumaAPIClient

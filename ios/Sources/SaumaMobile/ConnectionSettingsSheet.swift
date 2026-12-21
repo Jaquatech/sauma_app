@@ -1,5 +1,5 @@
 import SwiftUI
-import SilmuCore
+import SaumaCore
 
 struct ConnectionSettingsSheet: View {
     @Bindable var viewModel: AppViewModel
@@ -70,7 +70,7 @@ struct ConnectionSettingsSheet: View {
                 } header: {
                     Text("Quick Pair")
                 } footer: {
-                    Text("Run 'npx -y silmu-bridge' on your Mac, Windows, or Linux machine and scan the printed QR code.")
+                    Text("Run 'npx -y sauma-bridge' on your Mac, Windows, or Linux machine and scan the printed QR code.")
                 }
 
                 Section {
@@ -167,7 +167,7 @@ struct ConnectionSettingsSheet: View {
             testErrorText = nil
             return
         }
-        testErrorText = "Clipboard does not contain a valid silmu://pair link or pairing JSON."
+        testErrorText = "Clipboard does not contain a valid sauma://pair link or pairing JSON."
         testStatusText = nil
     }
 

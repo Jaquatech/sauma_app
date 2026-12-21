@@ -1,5 +1,5 @@
 import SwiftUI
-import SilmuCore
+import SaumaCore
 
 /// Inspired by antigravity-android's NativeSplashDotsView and monochrome emblem.
 struct SplashDotsView: View {

@@ -1,5 +1,5 @@
 import SwiftUI
-import SilmuCore
+import SaumaCore
 
 /// 3-tab Mobile IDE Workspace Inspector (Files, Git Diff, Terminal) inspired by antigravity-android.
 struct WorkspaceInspectorView: View {

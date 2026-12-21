@@ -1,7 +1,7 @@
 import SwiftUI
-import SilmuCore
+import SaumaCore
 
-/// Settings, About Silmu & Privacy, Remote Control Vault, Diagnostics, and Complete Local Wipe.
+/// Settings, About Sauma & Privacy, Remote Control Vault, Diagnostics, and Complete Local Wipe.
 struct SettingsAndDiagnosticsSheet: View {
     @Bindable var viewModel: AppViewModel
     @Environment(\.dismiss) private var dismiss
@@ -53,7 +53,7 @@ struct SettingsAndDiagnosticsSheet: View {
                     }
                 }
 
-                // 2. About Silmu & Privacy (App Store compliant)
+                // 2. About Sauma & Privacy (App Store compliant)
                 Section {
                     LabeledContent("Version", value: "v\(AppVersion.current)")
                     LabeledContent("Publisher", value: AppVersion.publisher)
@@ -70,15 +70,15 @@ struct SettingsAndDiagnosticsSheet: View {
                     }
 
                     Link(destination: AppVersion.websiteURL) {
-                        Label("Silmu Website (silmu.io)", systemImage: "globe")
+                        Label("Sauma Website (sauma.si)", systemImage: "globe")
                     }
                     Link(destination: AppVersion.privacyPolicyURL) {
-                        Label("Privacy Policy (silmu.io/privacy)", systemImage: "hand.raised")
+                        Label("Privacy Policy (sauma.si/privacy)", systemImage: "hand.raised")
                     }
                 } header: {
-                    Text("About Silmu")
+                    Text("About Sauma")
                 } footer: {
-                    Text("Silmu connects directly from your iPhone to your own computer running silmu-bridge. No prompts or tokens are stored on Softico servers.")
+                    Text("Sauma connects directly from your iPhone to your own computer running sauma-bridge. No prompts or tokens are stored on personal servers.")
                 }
 
                 // 3. Remote Control & Local Settings Vault
@@ -212,7 +212,7 @@ struct SettingsAndDiagnosticsSheet: View {
                     }
                 }
 
-                // 5. Danger Zone: Wipe all local Silmu settings from this phone
+                // 5. Danger Zone: Wipe all local Sauma settings from this phone
                 Section {
                     Button(role: .destructive) {
                         showWipeConfirm = true
@@ -222,7 +222,7 @@ struct SettingsAndDiagnosticsSheet: View {
                 } header: {
                     Text("Privacy & Reset")
                 } footer: {
-                    Text("Deletes all saved computers, Keychain pairing tokens, SilmuVault data, cached projects, preferences, temp voice files, and logs from this iPhone. Your computers are not affected.")
+                    Text("Deletes all saved computers, Keychain pairing tokens, SaumaVault data, cached projects, preferences, temp voice files, and logs from this iPhone. Your computers are not affected.")
                 }
             }
             .navigationTitle("Settings")
@@ -243,7 +243,7 @@ struct SettingsAndDiagnosticsSheet: View {
                 }
             }
             .confirmationDialog(
-                "Remove all Silmu settings from this iPhone?",
+                "Remove all Sauma settings from this iPhone?",
                 isPresented: $showWipeConfirm,
                 titleVisibility: .visible
             ) {
@@ -253,7 +253,7 @@ struct SettingsAndDiagnosticsSheet: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("This permanently clears all saved computers, pairing tokens in Keychain, SilmuVault settings, preferences, caches, and logs on this device.")
+                Text("This permanently clears all saved computers, pairing tokens in Keychain, SaumaVault settings, preferences, caches, and logs on this device.")
             }
             .task {
                 await loadDiagnostics()

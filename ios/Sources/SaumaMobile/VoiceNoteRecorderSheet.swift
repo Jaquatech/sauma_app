@@ -1,6 +1,6 @@
 import SwiftUI
 import AVFoundation
-import SilmuCore
+import SaumaCore
 
 /// 16 kHz AAC voice note recorder inspired by antigravity-android's audio_processor.js.
 struct VoiceNoteRecorderSheet: View {

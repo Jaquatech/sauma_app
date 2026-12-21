@@ -1,11 +1,11 @@
 {
-  "name": "@silmu/bridge",
+  "name": "@sauma/bridge",
   "version": "1.2.0",
-  "description": "Silmu local HTTP + SSE companion bridge & universal ACP daemon for iOS.",
+  "description": "Sauma local HTTP + SSE companion bridge & universal ACP daemon for iOS.",
   "type": "module",
   "private": true,
   "bin": {
-    "silmu-bridge": "./src/index.mjs"
+    "sauma-bridge": "./src/index.mjs"
   },
   "engines": {
     "node": ">=20"

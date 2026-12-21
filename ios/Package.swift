@@ -4,61 +4,61 @@ import Foundation
 import PackageDescription
 
 let includeMacRunner =
-    ProcessInfo.processInfo.environment["SILMU_MAC_RUNNER"] == "1" ||
+    ProcessInfo.processInfo.environment["SAUMA_MAC_RUNNER"] == "1" ||
     ProcessInfo.processInfo.environment["ANTIGRAVITY_MAC_RUNNER"] == "1"
 
 var products: [Product] = [
     // An xtool project should contain exactly one library product,
     // representing the main iOS app.
     .library(
-        name: "Silmu",
-        targets: ["SilmuMobile"]
+        name: "Sauma",
+        targets: ["SaumaMobile"]
     ),
 ]
 
 var targets: [Target] = [
     .target(
-        name: "SilmuCore"
+        name: "SaumaCore"
     ),
     .target(
-        name: "SilmuMobile",
-        dependencies: ["SilmuCore"]
+        name: "SaumaMobile",
+        dependencies: ["SaumaCore"]
     ),
     .testTarget(
-        name: "SilmuCoreTests",
-        dependencies: ["SilmuCore"]
+        name: "SaumaCoreTests",
+        dependencies: ["SaumaCore"]
     ),
 ]
 
 if includeMacRunner {
     products.append(
         .executable(
-            name: "SilmuDesktopPreview",
-            targets: ["SilmuDesktopPreview"]
+            name: "SaumaDesktopPreview",
+            targets: ["SaumaDesktopPreview"]
         )
     )
     products.append(
         .executable(
-            name: "SilmuCoreSelfTest",
-            targets: ["SilmuCoreSelfTest"]
+            name: "SaumaCoreSelfTest",
+            targets: ["SaumaCoreSelfTest"]
         )
     )
     targets.append(
         .executableTarget(
-            name: "SilmuDesktopPreview",
-            dependencies: ["SilmuMobile"]
+            name: "SaumaDesktopPreview",
+            dependencies: ["SaumaMobile"]
         )
     )
     targets.append(
         .executableTarget(
-            name: "SilmuCoreSelfTest",
-            dependencies: ["SilmuCore"]
+            name: "SaumaCoreSelfTest",
+            dependencies: ["SaumaCore"]
         )
     )
 }
 
 let package = Package(
-    name: "Silmu",
+    name: "Sauma",
     platforms: [
         .iOS(.v17),
         .macOS(.v14),

@@ -1,5 +1,5 @@
 import Foundation
-import SilmuCore
+import SaumaCore
 #if canImport(CoreImage) && canImport(ImageIO)
 import CoreImage
 import ImageIO
@@ -16,7 +16,7 @@ func expect(_ condition: @autoclosure () -> Bool, _ message: String) throws {
 }
 
 @main
-struct SilmuCoreSelfTest {
+struct SaumaCoreSelfTest {
     static func main() async {
         var passed = 0
         var failed = 0
@@ -47,8 +47,8 @@ struct SilmuCoreSelfTest {
             try expect(segments.count == 3, "Expected 3 segments, got \(segments.count)")
         }
 
-        await run("pairingParserHandlesSilmuQRTicketAndDirectURI") {
-            let qrURI = "silmu://pair?v=1&host=100.88.1.2&port=8787&code=K7M9P2X4&fp=deadbeef01234567&name=STUDIO-MAC"
+        await run("pairingParserHandlesSaumaQRTicketAndDirectURI") {
+            let qrURI = "sauma://pair?v=1&host=100.88.1.2&port=8787&code=K7M9P2X4&fp=deadbeef01234567&name=STUDIO-MAC"
             let ticket = PairingParser.parseTicket(qrURI)
             try expect(ticket != nil, "Expected QRPairingTicket")
             try expect(ticket?.host == "100.88.1.2", "Unexpected host")
@@ -64,21 +64,21 @@ struct SilmuCoreSelfTest {
                 throw TestFailure(description: "Expected pairWithCode action")
             }
 
-            let directURI = "silmu://pair?url=http%3A%2F%2F100.64.1.2%3A8787&token=abc123&name=DEV-PC"
+            let directURI = "sauma://pair?url=http%3A%2F%2F100.64.1.2%3A8787&token=abc123&name=DEV-PC"
             let fromDirect = PairingParser.parse(directURI)
             try expect(fromDirect?.name == "DEV-PC", "Expected DEV-PC from direct URI")
             try expect(fromDirect?.authToken == "abc123", "Unexpected token from direct URI")
 
-            let chatAction = HandoffLinkParser.parse("silmu://chat/abc-123")
+            let chatAction = HandoffLinkParser.parse("sauma://chat/abc-123")
             try expect(chatAction == .openConversation("abc-123"), "Expected openConversation")
         }
 
         await run("appleCIDetectorDecodesNodeGeneratedQR") {
             #if canImport(CoreImage) && canImport(ImageIO)
-            guard let qrPath = ProcessInfo.processInfo.environment["SILMU_TEST_QR_BMP"],
-                  let expectedPayload = ProcessInfo.processInfo.environment["SILMU_TEST_QR_PAYLOAD"],
+            guard let qrPath = ProcessInfo.processInfo.environment["SAUMA_TEST_QR_BMP"],
+                  let expectedPayload = ProcessInfo.processInfo.environment["SAUMA_TEST_QR_PAYLOAD"],
                   !qrPath.isEmpty else {
-                print("  (skipped: SILMU_TEST_QR_BMP not set)")
+                print("  (skipped: SAUMA_TEST_QR_BMP not set)")
                 return
             }
             let url = URL(fileURLWithPath: qrPath)
@@ -134,13 +134,13 @@ struct SilmuCoreSelfTest {
             await MainActor.run { vm.exitDemoMode() }
         }
 
-        await run("silmuVaultSyncBackupAndCompleteWipe") {
-            let suiteName = "io.silmu.selftest.\(UUID().uuidString)"
+        await run("saumaVaultSyncBackupAndCompleteWipe") {
+            let suiteName = "io.sauma.selftest.\(UUID().uuidString)"
             let isolatedDefaults = UserDefaults(suiteName: suiteName)!
             defer { isolatedDefaults.removePersistentDomain(forName: suiteName) }
 
             let tmpVault = FileManager.default.temporaryDirectory
-                .appendingPathComponent("silmu-vault-test-\(UUID().uuidString)", isDirectory: true)
+                .appendingPathComponent("sauma-vault-test-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: tmpVault) }
 
             let store = ConnectionStore(defaults: isolatedDefaults, vaultDirectory: tmpVault)
@@ -152,7 +152,7 @@ struct SilmuCoreSelfTest {
             )
             store.saveProfiles([profile])
             store.saveActiveProfileID(profile.id)
-            isolatedDefaults.set(true, forKey: "silmu.pref.serifResponses")
+            isolatedDefaults.set(true, forKey: "sauma.pref.serifResponses")
 
             let snap = AGHostSettingsSnapshot(
                 machineName: "WHITEBOX",
@@ -186,25 +186,25 @@ struct SilmuCoreSelfTest {
             let restored = try store.importBackupJSON(json)
             try expect(restored.selectedAgentId == "claude-code", "Backup agentId mismatch")
 
-            store.wipeAllLocalSilmuData(knownProfileIDs: [profile.id])
+            store.wipeAllLocalSaumaData(knownProfileIDs: [profile.id])
             try expect(store.loadProfiles().isEmpty, "Profiles must be empty after wipe")
             try expect(store.loadActiveProfileID() == nil, "Active profile ID must be nil after wipe")
-            try expect(store.loadHostSettingsSnapshot() == nil, "SilmuVault must be deleted after wipe")
-            try expect(isolatedDefaults.object(forKey: "silmu.pref.serifResponses") == nil, "Pref keys must be removed after wipe")
+            try expect(store.loadHostSettingsSnapshot() == nil, "SaumaVault must be deleted after wipe")
+            try expect(isolatedDefaults.object(forKey: "sauma.pref.serifResponses") == nil, "Pref keys must be removed after wipe")
         }
 
         await run("liveBridgeEndToEnd") {
-            guard let url = ProcessInfo.processInfo.environment["SILMU_TEST_BRIDGE_URL"],
-                  let token = ProcessInfo.processInfo.environment["SILMU_TEST_BRIDGE_TOKEN"],
+            guard let url = ProcessInfo.processInfo.environment["SAUMA_TEST_BRIDGE_URL"],
+                  let token = ProcessInfo.processInfo.environment["SAUMA_TEST_BRIDGE_TOKEN"],
                   !url.isEmpty, !token.isEmpty else {
-                print("  (skipped: SILMU_TEST_BRIDGE_URL / SILMU_TEST_BRIDGE_TOKEN not set)")
+                print("  (skipped: SAUMA_TEST_BRIDGE_URL / SAUMA_TEST_BRIDGE_TOKEN not set)")
                 return
             }
 
-            let client = SilmuAPIClient(baseURL: url, authToken: token)
+            let client = SaumaAPIClient(baseURL: url, authToken: token)
 
             let ping = try await client.ping()
-            try expect(ping.ok == true && ping.service == "silmu-bridge", "Unexpected ping response")
+            try expect(ping.ok == true && ping.service == "sauma-bridge", "Unexpected ping response")
 
             let status = try await client.getStatus()
             try expect(status.ok == true, "status.ok must be true")
@@ -214,7 +214,7 @@ struct SilmuCoreSelfTest {
             try expect(!agents.isEmpty, "Expected non-empty agents list")
             print("  Agents OK: \(agents.map(\.id).joined(separator: ", "))")
 
-            if let pairCode = ProcessInfo.processInfo.environment["SILMU_TEST_PAIR_CODE"], !pairCode.isEmpty {
+            if let pairCode = ProcessInfo.processInfo.environment["SAUMA_TEST_PAIR_CODE"], !pairCode.isEmpty {
                 let comps = URLComponents(string: url)!
                 let ticket = QRPairingTicket(
                     host: comps.host ?? "127.0.0.1",
@@ -222,7 +222,7 @@ struct SilmuCoreSelfTest {
                     code: pairCode,
                     fingerprint: ping.serverFingerprint
                 )
-                let paired = try await SilmuAPIClient.exchangePairingCode(ticket: ticket, deviceName: "kyoko-selftest")
+                let paired = try await SaumaAPIClient.exchangePairingCode(ticket: ticket, deviceName: "kyoko-selftest")
                 try expect(paired.authToken == token, "Exchanged pairing token mismatch")
                 print("  QR pairing exchange OK (\(paired.name))")
             }

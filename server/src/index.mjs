@@ -4,17 +4,17 @@ import { AntigravityLSClient } from "./lsClient.mjs";
 import { AttachmentStore } from "./attachments.mjs";
 import { PairingManager } from "./pairing.mjs";
 import { renderQrTerminal } from "./qr.mjs";
-import { SilmuSyncDB } from "./syncDb.mjs";
+import { SaumaSyncDB } from "./syncDb.mjs";
 import { AcpManager, detectAgents } from "./acpAdapter.mjs";
 import { LogRingBuffer, CommandHistory } from "./diagnostics.mjs";
 import { createBridgeServer } from "./httpServer.mjs";
 
 const args = process.argv.slice(2);
 if (args.includes("--help") || args.includes("-h")) {
-  console.log(`Silmu Bridge v1.2.0 — Universal ACP & Local Companion Bridge for Silmu iOS
+  console.log(`Sauma Bridge v1.2.0 — Universal ACP & Local Companion Bridge for Sauma iOS
 
 Usage:
-  silmu-bridge [options]
+  sauma-bridge [options]
 
 Options:
   --port <number>   Override listen port (default: 8787)
@@ -38,7 +38,7 @@ const lsClient = new AntigravityLSClient();
 const attachmentStore = new AttachmentStore(config.attachmentsDir);
 const logBuffer = new LogRingBuffer();
 const commandHistory = new CommandHistory();
-const syncDb = await new SilmuSyncDB(config.syncDbPath).init();
+const syncDb = await new SaumaSyncDB(config.syncDbPath).init();
 const pairingManager = new PairingManager(config);
 const acpManager = new AcpManager({ syncDb, logBuffer });
 
@@ -60,7 +60,7 @@ server.listen(config.port, config.host, async () => {
   const pairingUri = pairingManager.buildPairingUri({ host: primaryIp, port: actualPort });
 
   console.log("=========================================================");
-  console.log(" Silmu Bridge v1.2.0 (Universal ACP + Local Sync Daemon)");
+  console.log(" Sauma Bridge v1.2.0 (Universal ACP + Local Sync Daemon)");
   console.log("=========================================================");
   console.log(` Machine:     ${config.machineName}`);
   console.log(` Listening:   http://${config.host}:${actualPort}`);
@@ -87,7 +87,7 @@ server.listen(config.port, config.host, async () => {
   }
 
   if (showQr) {
-    console.log("\n Scan this QR code in the Silmu iPhone app:\n");
+    console.log("\n Scan this QR code in the Sauma iPhone app:\n");
     try {
       console.log(renderQrTerminal(pairingUri));
     } catch (err) {

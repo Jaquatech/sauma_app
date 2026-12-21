@@ -1,7 +1,7 @@
 import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
-import SilmuCore
+import SaumaCore
 
 public struct RootView: View {
     @Bindable var viewModel: AppViewModel
@@ -268,7 +268,7 @@ public struct RootView: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                Text("Silmu")
+                Text("Sauma")
                     .font(.subheadline.weight(.semibold))
             }
 
@@ -311,7 +311,7 @@ public struct RootView: View {
         if let pName = viewModel.projectName(for: viewModel.selectedProjectId) {
             return pName
         }
-        return viewModel.activeProfile?.name ?? "Silmu"
+        return viewModel.activeProfile?.name ?? "Sauma"
     }
 
     private var onboardingView: some View {
@@ -326,7 +326,7 @@ public struct RootView: View {
                     .foregroundStyle(ClaudeTheme.accent)
             }
             VStack(spacing: 8) {
-                Text("Welcome to Silmu")
+                Text("Welcome to Sauma")
                     .font(.title2.bold())
                 Text("Control Antigravity, Claude Code, Codex, Gemini CLI, and OpenCode directly from your iPhone over LAN or Tailscale.")
                     .font(.subheadline)

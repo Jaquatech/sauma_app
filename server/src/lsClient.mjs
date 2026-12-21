@@ -468,7 +468,7 @@ export class AntigravityLSClient {
     }
 
     if (projects.length === 0) {
-      const rawWorkspaces = process.env.SILMU_WORKSPACES || "";
+      const rawWorkspaces = process.env.SAUMA_WORKSPACES || "";
       const candidates = rawWorkspaces
         .split(path.delimiter)
         .map((p) => p.trim())

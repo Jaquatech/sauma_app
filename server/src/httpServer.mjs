@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { getLanAddresses } from "./config.mjs";
 import { PairingManager } from "./pairing.mjs";
 import { renderQrTerminal } from "./qr.mjs";
-import { SilmuSyncDB } from "./syncDb.mjs";
+import { SaumaSyncDB } from "./syncDb.mjs";
 import { AcpManager, detectAgents } from "./acpAdapter.mjs";
 import { LogRingBuffer, CommandHistory, getSystemTelemetry } from "./diagnostics.mjs";
 import {
@@ -131,7 +131,7 @@ export function createBridgeServer({
   attachmentStore,
   brainRoot,
   pairingManager = new PairingManager(config),
-  syncDb = new SilmuSyncDB(config.syncDbPath || ":memory:"),
+  syncDb = new SaumaSyncDB(config.syncDbPath || ":memory:"),
   customAgents = [],
   acpManager = null,
   logBuffer = new LogRingBuffer(),
@@ -140,7 +140,7 @@ export function createBridgeServer({
   const resolvedAcpManager =
     acpManager || new AcpManager({ syncDb, customAgents, logBuffer });
   const startedAt = Date.now();
-  logBuffer.push("INFO", `Silmu Bridge initialized for ${config.machineName}`);
+  logBuffer.push("INFO", `Sauma Bridge initialized for ${config.machineName}`);
 
   const server = http.createServer(async (req, res) => {
     setCorsHeaders(res);
@@ -162,7 +162,7 @@ export function createBridgeServer({
       if (req.method === "GET" && pathname === "/api/ping") {
         sendJson(res, 200, {
           ok: true,
-          service: "silmu-bridge",
+          service: "sauma-bridge",
           version: "1.2.0",
           machineName: config.machineName,
           serverFingerprint: config.serverFingerprint,
@@ -808,6 +808,6 @@ export function createBridgeServer({
     }
   });
 
-  server.silmu = { syncDb, acpManager: resolvedAcpManager, pairingManager };
+  server.sauma = { syncDb, acpManager: resolvedAcpManager, pairingManager };
   return server;
 }

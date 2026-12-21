@@ -1,11 +1,11 @@
 import SwiftUI
-import SilmuMobile
+import SaumaMobile
 
 @main
-struct SilmuDesktopPreviewApp: App {
+struct SaumaDesktopPreviewApp: App {
     var body: some Scene {
         WindowGroup {
-            SilmuRootContainer()
+            SaumaRootContainer()
                 .frame(minWidth: 420, minHeight: 740)
         }
     }

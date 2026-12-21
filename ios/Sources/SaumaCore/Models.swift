@@ -53,7 +53,7 @@ public struct QRPairingTicket: Sendable, Equatable {
         port: Int = 8787,
         code: String,
         fingerprint: String? = nil,
-        name: String = "Silmu Host",
+        name: String = "Sauma Host",
         useTLS: Bool = false
     ) {
         self.host = host
@@ -625,10 +625,10 @@ public struct AGSystemTelemetry: Codable, Sendable, Equatable {
 
 public enum AppVersion {
     public static let current = "1.2.0"
-    public static let publisher = "Softico Oy"
-    public static let websiteURL = URL(string: "https://silmu.io")!
-    public static let privacyPolicyURL = URL(string: "https://silmu.io/privacy")!
-    public static let bridgeCommand = "npx -y silmu-bridge"
+    public static let publisher = "Jan Romppanen"
+    public static let websiteURL = URL(string: "https://sauma.si")!
+    public static let privacyPolicyURL = URL(string: "https://sauma.si/privacy")!
+    public static let bridgeCommand = "npx -y sauma-bridge"
 }
 
 public struct AGLSInstance: Codable, Sendable, Identifiable, Equatable {

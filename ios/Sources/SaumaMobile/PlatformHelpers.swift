@@ -1,5 +1,5 @@
 import SwiftUI
-import SilmuCore
+import SaumaCore
 
 #if os(iOS) && canImport(UIKit)
 import UIKit

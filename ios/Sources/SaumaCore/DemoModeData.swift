@@ -4,16 +4,16 @@ import Foundation
 public enum DemoModeData {
     public static let demoProfile = MachineProfile(
         id: UUID(uuidString: "00000000-0000-0000-0000-00000000D330")!,
-        name: "Silmu Demo Mac",
-        baseURL: "https://demo.silmu.io",
+        name: "Sauma Demo Mac",
+        baseURL: "https://demo.sauma.si",
         authToken: "demo-offline",
-        serverFingerprint: "demo0000silmu001",
+        serverFingerprint: "demo0000sauma001",
         lastConnectedAt: Date()
     )
 
     public static let demoStatus = ServerStatus(
         ok: true,
-        machineName: "Silmu Demo Mac",
+        machineName: "Sauma Demo Mac",
         platform: "darwin",
         lsConnected: true,
         lsAddress: "localhost:49438",
@@ -21,7 +21,7 @@ public enum DemoModeData {
         lsError: nil,
         projectCount: 2,
         syncEngine: "node:sqlite",
-        serverFingerprint: "demo0000silmu001",
+        serverFingerprint: "demo0000sauma001",
         serverTime: ISO8601DateFormatter().string(from: Date())
     )
 
@@ -68,7 +68,7 @@ public enum DemoModeData {
     ]
 
     public static let projects: [AGProject] = [
-        AGProject(id: "demo-proj-ios", name: "silmu-ios", folders: ["/Users/demo/code/silmu-ios"]),
+        AGProject(id: "demo-proj-ios", name: "sauma-ios", folders: ["/Users/demo/code/sauma-ios"]),
         AGProject(id: "demo-proj-api", name: "edge-api-worker", folders: ["/Users/demo/code/edge-api-worker"]),
     ]
 
@@ -140,12 +140,12 @@ public enum DemoModeData {
                         id: "demo_1_a_1",
                         stepIndex: 1,
                         role: "assistant",
-                        text: "Updated the timeline to use SwiftUI's native bottom anchor and monotonic `seq` delta events from `silmu-sync.sqlite`:\n\n```swift\nScrollView {\n    LazyVStack(alignment: .leading, spacing: 14) {\n        ForEach(messages) { message in\n            MessageRowView(message: message)\n                .id(message.id)\n        }\n    }\n}\n.defaultScrollAnchor(.bottom)\n```\n\nCollapsed tool cards keep their height compact until tapped, so long streaming turns stay calm and readable.",
+                        text: "Updated the timeline to use SwiftUI's native bottom anchor and monotonic `seq` delta events from `sauma-sync.sqlite`:\n\n```swift\nScrollView {\n    LazyVStack(alignment: .leading, spacing: 14) {\n        ForEach(messages) { message in\n            MessageRowView(message: message)\n                .id(message.id)\n        }\n    }\n}\n.defaultScrollAnchor(.bottom)\n```\n\nCollapsed tool cards keep their height compact until tapped, so long streaming turns stay calm and readable.",
                         thinking: "Inspecting ChatDetailView ScrollView behavior during live SSE updates. Switching to .defaultScrollAnchor(.bottom) avoids imperative scrollTo jumps.",
                         toolCalls: [
                             AGToolCall(id: "tc_1", name: "read_file", summary: "ChatDetailView.swift"),
                             AGToolCall(id: "tc_2", name: "edit_file", summary: "ChatDetailView.swift (+6 / -4)"),
-                            AGToolCall(id: "tc_3", name: "run_tests", summary: "SilmuCoreSelfTest — 9 passed"),
+                            AGToolCall(id: "tc_3", name: "run_tests", summary: "SaumaCoreSelfTest — 9 passed"),
                         ],
                         model: "claude-code",
                         createdAt: now
@@ -187,14 +187,14 @@ public enum DemoModeData {
                         id: "demo_3_u_0",
                         stepIndex: 0,
                         role: "user",
-                        text: "How does Silmu pair my phone without storing secrets in the cloud?",
+                        text: "How does Sauma pair my phone without storing secrets in the cloud?",
                         createdAt: now
                     ),
                     AGMessage(
                         id: "demo_3_a_1",
                         stepIndex: 1,
                         role: "assistant",
-                        text: "`silmu-bridge` prints a short-lived 8-character pairing code and SHA-256 server fingerprint inside the terminal QR code (`silmu://pair?v=1&...`).\n\nWhen your iPhone scans it, the app exchanges the code directly with your computer over LAN or Tailscale, verifies the fingerprint, and stores the bearer token solely in the **iOS Keychain**.",
+                        text: "`sauma-bridge` prints a short-lived 8-character pairing code and SHA-256 server fingerprint inside the terminal QR code (`sauma://pair?v=1&...`).\n\nWhen your iPhone scans it, the app exchanges the code directly with your computer over LAN or Tailscale, verifies the fingerprint, and stores the bearer token solely in the **iOS Keychain**.",
                         thinking: "Summarizing PairingManager.exchange() and iOS Keychain storage.",
                         toolCalls: [
                             AGToolCall(id: "tc_5", name: "read_file", summary: "server/src/pairing.mjs"),
