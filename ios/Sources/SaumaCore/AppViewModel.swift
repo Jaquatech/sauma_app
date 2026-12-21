@@ -211,14 +211,14 @@ public final class AppViewModel {
 
     public var filteredConversations: [AGConversation] {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return conversations.filter { conv in
-            if let selectedProjectId, conv.projectId != selectedProjectId {
-                return false
-            }
-            if !includeArchived && conv.isArchived {
-                return false
-            }
-            if q.isEmpty { return true }
+        let baseList: [AGConversation]
+        if let selectedProjectId, let project = projectMap[selectedProjectId] {
+            baseList = conversations(forProject: project, agentId: nil)
+        } else {
+            baseList = conversations.filter { includeArchived || !$0.isArchived }
+        }
+        guard !q.isEmpty else { return baseList }
+        return baseList.filter { conv in
             let projName = projectName(for: conv.projectId)?.lowercased() ?? ""
             let agentName = agentDisplayName(for: conv.agentId).lowercased()
             return conv.displayTitle.lowercased().contains(q)
@@ -282,7 +282,22 @@ public final class AppViewModel {
         }
     }
 
-    /// Conversations not matched to any known project, optionally filtered by `agentId`.
+    /// Selects the most recently active project for the current `selectedAgentId`.
+    public func selectNewestProjectForAgent() {
+        if let newest = sortedProjectsByRecentActivity.first {
+            selectedProjectId = newest.id
+        }
+    }
+
+    /// Returns the latest non-archived conversation for the currently selected Agent + Project (or across all projects if `selectedProjectId == nil`).
+    public func latestConversationForCurrentSelection() -> AGConversation? {
+        if let pid = selectedProjectId, let project = projectMap[pid] {
+            return conversations(forProject: project, agentId: selectedAgentId).first
+        }
+        return conversations.first { conv in
+            (!includeArchived ? !conv.isArchived : true) && conv.agentId == selectedAgentId
+        }
+    }
     public func unassignedConversations(agentId: String? = nil) -> [AGConversation] {
         let claimedIds = Set(
             projects.flatMap { proj in
@@ -401,6 +416,9 @@ public final class AppViewModel {
                 store.saveHostSettingsSnapshot(snapshot)
             }
             recordClientLog("INFO", "Connected to \(status.machineName) (\(projects.count) projects, \(conversations.count) chats, \(agents.count) agents)")
+            if selectedProjectId == nil || projectMap[selectedProjectId ?? ""] == nil {
+                selectNewestProjectForAgent()
+            }
             showSplashOverlay = false
         } catch {
             serverStatus = nil

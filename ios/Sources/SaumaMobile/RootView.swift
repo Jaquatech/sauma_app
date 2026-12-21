@@ -20,6 +20,7 @@ public struct RootView: View {
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var showRenameAlert = false
     @State private var renameText = ""
+    @FocusState private var isHomeComposerFocused: Bool
 
     public init(viewModel: AppViewModel) {
         self.viewModel = viewModel
@@ -31,19 +32,6 @@ public struct RootView: View {
         case .light: return .light
         case .dark: return .dark
         }
-    }
-
-    private var availableAgents: [AGAgentInfo] {
-        if !viewModel.agents.isEmpty {
-            return viewModel.agents
-        }
-        return [
-            AGAgentInfo(id: "antigravity-desktop", name: "Antigravity Desktop", protocolType: "antigravity-ls", installed: true),
-            AGAgentInfo(id: "claude-code", name: "Claude Code", protocolType: "acp", installed: true),
-            AGAgentInfo(id: "codex", name: "Codex", protocolType: "acp", installed: false, availableViaNpx: true),
-            AGAgentInfo(id: "gemini-cli", name: "Gemini CLI", protocolType: "acp", installed: false, availableViaNpx: true),
-            AGAgentInfo(id: "opencode", name: "OpenCode", protocolType: "acp", installed: false, availableViaNpx: true),
-        ]
     }
 
     private func openAddConnection() {
@@ -73,7 +61,7 @@ public struct RootView: View {
                             onOpenSettings: { showSettingsSheet = true },
                             onClose: {}
                         )
-                        .frame(width: 296)
+                        .frame(width: 272)
 
                         Divider()
 
@@ -109,7 +97,7 @@ public struct RootView: View {
 
             // Compact slide-out sidebar overlay
             if !viewModel.isDesktopMode && showSidebarDrawer {
-                Color.black.opacity(0.36)
+                Color.black.opacity(0.32)
                     .ignoresSafeArea()
                     .onTapGesture {
                         withAnimation(.easeOut(duration: 0.22)) {
@@ -133,8 +121,8 @@ public struct RootView: View {
                         }
                     }
                 )
-                .frame(width: 320)
-                .shadow(color: .black.opacity(0.22), radius: 20, x: 4, y: 0)
+                .frame(width: 296)
+                .shadow(color: .black.opacity(0.18), radius: 18, x: 4, y: 0)
                 .transition(.move(edge: .leading))
                 .zIndex(2)
             }
@@ -293,15 +281,15 @@ public struct RootView: View {
                     }
                 )
             } else {
-                projectsContinueHub
+                inlineNewChatHome
             }
         }
         .background(ClaudeTheme.canvas(colorScheme))
     }
 
-    /// Larger 42pt thumb-friendly top bar with quick Connection switcher and "+" Add Connection.
+    /// Calm, clean borderless top bar with larger 44x44 tap targets and subtle "+" Add Connection on Home.
     private var topBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             if !viewModel.isDesktopMode {
                 Button {
                     dismissKeyboard()
@@ -310,37 +298,30 @@ public struct RootView: View {
                     }
                 } label: {
                     Image(systemName: "sidebar.left")
-                        .font(.system(size: 19, weight: .semibold))
+                        .font(.system(size: 20, weight: .medium))
                         .foregroundStyle(.primary)
-                        .frame(width: 42, height: 42)
-                        .background(ClaudeTheme.userBubble(colorScheme).opacity(0.85))
-                        .clipShape(Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Open Side Panel")
+                .accessibilityLabel("Open Sidebar")
             }
 
-            Spacer(minLength: 4)
+            Spacer()
 
             if viewModel.activeProfile != nil {
                 Menu {
-                    if viewModel.selectedConversationId != nil {
-                        Button {
-                            viewModel.openConversation(nil)
-                        } label: {
-                            Label("All Projects & Agents", systemImage: "folder")
-                        }
-                        Divider()
-                    }
-                    Section("Connections") {
-                        ForEach(viewModel.profiles) { profile in
-                            Button {
-                                viewModel.activateProfile(profile)
-                            } label: {
-                                HStack {
-                                    Text(profile.name)
-                                    if viewModel.activeProfile?.id == profile.id {
-                                        Image(systemName: "checkmark")
+                    if !viewModel.profiles.isEmpty {
+                        Section("Connections") {
+                            ForEach(viewModel.profiles) { profile in
+                                Button {
+                                    viewModel.activateProfile(profile)
+                                } label: {
+                                    HStack {
+                                        Text(profile.name)
+                                        if viewModel.activeProfile?.id == profile.id {
+                                            Image(systemName: "checkmark")
+                                        }
                                     }
                                 }
                             }
@@ -358,110 +339,90 @@ public struct RootView: View {
                         Label("Manage Connections…", systemImage: "desktopcomputer")
                     }
                 } label: {
-                    HStack(spacing: 7) {
+                    HStack(spacing: 6) {
                         Circle()
                             .fill(viewModel.serverStatus?.lsConnected == true ? Color.green : Color.orange)
-                            .frame(width: 8, height: 8)
+                            .frame(width: 7, height: 7)
                         Text(topBarTitle)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         Image(systemName: "chevron.down")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 9, weight: .bold))
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 16)
-                    .frame(height: 42)
-                    .background(ClaudeTheme.userBubble(colorScheme).opacity(0.85))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(ClaudeTheme.userBubble(colorScheme).opacity(0.65))
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
             } else {
                 Text("Sauma")
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
             }
 
-            Spacer(minLength: 4)
+            Spacer()
 
             if viewModel.activeProfile != nil {
-                HStack(spacing: 8) {
+                HStack(spacing: 0) {
                     if let conv = activeConversation {
                         Menu {
                             Button {
-                                viewModel.openConversation(nil)
-                            } label: {
-                                Label("Switch Project / Agent", systemImage: "folder")
-                            }
-                            Button {
                                 Task { await viewModel.togglePin(conv) }
                             } label: {
-                                Label(conv.isPinned ? "Unpin Chat" : "Pin Chat", systemImage: conv.isPinned ? "pin.slash" : "pin")
+                                Label(conv.isPinned ? "Unpin" : "Pin Chat", systemImage: conv.isPinned ? "pin.slash" : "pin")
                             }
                             Button {
                                 renameText = conv.displayTitle
                                 showRenameAlert = true
                             } label: {
-                                Label("Rename Chat", systemImage: "pencil")
+                                Label("Rename", systemImage: "pencil")
                             }
                             Button {
                                 Task { await viewModel.toggleArchive(conv) }
                             } label: {
-                                Label(conv.isArchived ? "Unarchive Chat" : "Archive Chat", systemImage: "archivebox")
+                                Label(conv.isArchived ? "Unarchive" : "Archive", systemImage: "archivebox")
                             }
                             Divider()
                             Button {
                                 viewModel.openConversation(conv.id)
                             } label: {
-                                Label("Reload Chat", systemImage: "arrow.clockwise")
+                                Label("Reload", systemImage: "arrow.clockwise")
                             }
                         } label: {
-                            Image(systemName: "ellipsis")
-                                .font(.system(size: 18, weight: .semibold))
+                            Image(systemName: "ellipsis.circle")
+                                .font(.system(size: 20, weight: .regular))
                                 .foregroundStyle(.primary)
-                                .frame(width: 42, height: 42)
-                                .background(ClaudeTheme.userBubble(colorScheme).opacity(0.85))
-                                .clipShape(Circle())
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Chat Options")
-                    }
 
-                    // Big "+" Add Connection button (with option for New Chat if currently inside a conversation)
-                    if viewModel.selectedConversationId == nil {
+                        Button {
+                            viewModel.openConversation(nil)
+                        } label: {
+                            Image(systemName: "square.and.pencil")
+                                .font(.system(size: 20, weight: .regular))
+                                .foregroundStyle(.primary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Back to Home")
+                    } else {
+                        // On Home landing page: clean "+" Add New Connection button
                         Button {
                             openAddConnection()
                         } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 19, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 42, height: 42)
-                                .background(ClaudeTheme.accent)
-                                .clipShape(Circle())
+                            Image(systemName: "plus.circle")
+                                .font(.system(size: 21, weight: .regular))
+                                .foregroundStyle(.primary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Add New Connection")
-                    } else {
-                        Menu {
-                            Button {
-                                openAddConnection()
-                            } label: {
-                                Label("Add New Connection (Scan QR)…", systemImage: "qrcode.viewfinder")
-                            }
-                            Button {
-                                viewModel.openConversation(nil)
-                            } label: {
-                                Label("Projects & New Chat", systemImage: "plus.bubble")
-                            }
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 19, weight: .bold))
-                                .foregroundStyle(.primary)
-                                .frame(width: 42, height: 42)
-                                .background(ClaudeTheme.userBubble(colorScheme).opacity(0.85))
-                                .clipShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Add Connection or New Chat")
                     }
                 }
             } else {
@@ -469,17 +430,16 @@ public struct RootView: View {
                     showSettingsSheet = true
                 } label: {
                     Image(systemName: "gearshape")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 20, weight: .regular))
                         .foregroundStyle(.primary)
-                        .frame(width: 42, height: 42)
-                        .background(ClaudeTheme.userBubble(colorScheme).opacity(0.85))
-                        .clipShape(Circle())
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
         .background(ClaudeTheme.canvas(colorScheme))
     }
 
@@ -525,9 +485,9 @@ public struct RootView: View {
             ZStack {
                 Circle()
                     .fill(ClaudeTheme.accent.opacity(0.14))
-                    .frame(width: 78, height: 78)
+                    .frame(width: 74, height: 74)
                 Image(systemName: "sparkles")
-                    .font(.system(size: 34, weight: .semibold))
+                    .font(.system(size: 32, weight: .semibold))
                     .foregroundStyle(ClaudeTheme.accent)
             }
             VStack(spacing: 8) {
@@ -543,11 +503,11 @@ public struct RootView: View {
                 Button {
                     openAddConnection()
                 } label: {
-                    Label("Add Connection (Scan QR)", systemImage: "qrcode.viewfinder")
-                        .font(.body.weight(.semibold))
+                    Label("Connect Computer (Scan QR)", systemImage: "qrcode.viewfinder")
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 26)
-                        .padding(.vertical, 14)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 12)
                         .background(ClaudeTheme.accent)
                         .clipShape(Capsule())
                 }
@@ -559,8 +519,8 @@ public struct RootView: View {
                     Label("Try Demo Mode", systemImage: "play.circle")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(.primary)
-                        .padding(.horizontal, 24)
-                        .padding(.vertical, 12)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 10)
                         .background(ClaudeTheme.userBubble(colorScheme))
                         .clipShape(Capsule())
                 }
@@ -571,177 +531,210 @@ public struct RootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// Main Hub: Select Connection -> Select Agent -> Tap Project to Continue Chatting.
-    private var projectsContinueHub: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    if viewModel.connectionError != nil && viewModel.serverStatus?.lsConnected != true {
-                        Button {
-                            Task { await viewModel.connectAndRefresh() }
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: "arrow.clockwise")
-                                Text("Offline — tap to reconnect to \(viewModel.activeProfile?.name ?? "computer")")
-                                    .font(.subheadline.weight(.medium))
-                                Spacer()
-                            }
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 12)
-                            .background(Color.orange.opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, 16)
-                    }
+    /// Calm Claude-inspired "Good evening" landing page:
+    /// Select Agent -> Project dropdown loads newest-first -> Arrow button jumps straight into latest chat.
+    private var inlineNewChatHome: some View {
+        let latestMatchingChat = viewModel.latestConversationForCurrentSelection()
 
-                    if viewModel.isDemoMode {
+        return VStack(spacing: 0) {
+            Spacer()
+
+            VStack(spacing: 16) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(ClaudeTheme.accent)
+
+                Text(ClaudeTheme.timeGreeting)
+                    .font(.system(size: 30, weight: .regular, design: .serif))
+                    .foregroundStyle(.primary)
+
+                if viewModel.connectionError != nil && viewModel.serverStatus?.lsConnected != true {
+                    Button {
+                        Task { await viewModel.connectAndRefresh() }
+                    } label: {
+                        Label("Offline — tap to reconnect", systemImage: "arrow.clockwise")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color.orange.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if viewModel.isDemoMode {
+                    Button {
+                        viewModel.exitDemoMode()
+                    } label: {
+                        Label("Demo Mode — Exit", systemImage: "xmark.circle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(ClaudeTheme.accent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(ClaudeTheme.accent.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Agent dropdown -> Newest-first Project dropdown -> Arrow button to open latest chat
+                HStack(spacing: 8) {
+                    Menu {
+                        ForEach(viewModel.agents) { agent in
+                            Button {
+                                viewModel.selectedAgentId = agent.id
+                                viewModel.selectNewestProjectForAgent()
+                            } label: {
+                                HStack {
+                                    Text(agent.name)
+                                    if viewModel.selectedAgentId == agent.id {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                        if viewModel.agents.isEmpty {
+                            Button("Antigravity Desktop") {
+                                viewModel.selectedAgentId = "antigravity-desktop"
+                                viewModel.selectNewestProjectForAgent()
+                            }
+                            Button("Claude Code") {
+                                viewModel.selectedAgentId = "claude-code"
+                                viewModel.selectNewestProjectForAgent()
+                            }
+                            Button("Codex") {
+                                viewModel.selectedAgentId = "codex"
+                                viewModel.selectNewestProjectForAgent()
+                            }
+                            Button("Gemini CLI") {
+                                viewModel.selectedAgentId = "gemini-cli"
+                                viewModel.selectNewestProjectForAgent()
+                            }
+                            Button("OpenCode") {
+                                viewModel.selectedAgentId = "opencode"
+                                viewModel.selectNewestProjectForAgent()
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "cpu")
+                                .font(.caption)
+                            Text(viewModel.agentDisplayName(for: viewModel.selectedAgentId))
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .foregroundStyle(.primary.opacity(0.88))
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 9)
+                        .background(ClaudeTheme.userBubble(colorScheme))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Menu {
+                        ForEach(viewModel.sortedProjectsByRecentActivity) { project in
+                            let latestInProj = viewModel.conversations(
+                                forProject: project,
+                                agentId: viewModel.selectedAgentId
+                            ).first
+                            Button {
+                                viewModel.selectProject(project.id)
+                            } label: {
+                                HStack {
+                                    if let latestInProj {
+                                        Text("\(project.name) · \(latestInProj.relativeTimeText)")
+                                    } else {
+                                        Text(project.name)
+                                    }
+                                    if viewModel.selectedProjectId == project.id {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                        Divider()
                         Button {
-                            viewModel.exitDemoMode()
+                            viewModel.selectProject(nil)
                         } label: {
                             HStack {
-                                Label("Demo Mode Active — Tap to Exit", systemImage: "xmark.circle.fill")
-                                    .font(.subheadline.weight(.medium))
-                                Spacer()
-                            }
-                            .foregroundStyle(ClaudeTheme.accent)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(ClaudeTheme.accent.opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 14))
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.horizontal, 16)
-                    }
-
-                    // 1. Agent Selector
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("AGENT")
-                                .font(.system(size: 11, weight: .semibold))
-                                .tracking(0.8)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Button {
-                                openAddConnection()
-                            } label: {
-                                Label("Add Connection", systemImage: "plus.circle.fill")
-                                    .font(.caption.weight(.semibold))
-                                    .foregroundStyle(ClaudeTheme.accent)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .padding(.horizontal, 16)
-
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(availableAgents) { agent in
-                                    let isSelected = viewModel.selectedAgentId == agent.id
-                                    Button {
-                                        viewModel.selectedAgentId = agent.id
-                                    } label: {
-                                        HStack(spacing: 7) {
-                                            Circle()
-                                                .fill(agent.installed ? Color.green : Color.secondary.opacity(0.45))
-                                                .frame(width: 8, height: 8)
-                                            Text(agent.name)
-                                                .font(.subheadline.weight(isSelected ? .semibold : .medium))
-                                        }
-                                        .foregroundStyle(isSelected ? Color.white : Color.primary)
-                                        .padding(.horizontal, 15)
-                                        .padding(.vertical, 10)
-                                        .background(isSelected ? ClaudeTheme.accent : ClaudeTheme.surface(colorScheme))
-                                        .clipShape(Capsule())
-                                        .overlay(
-                                            Capsule()
-                                                .stroke(isSelected ? ClaudeTheme.accent : ClaudeTheme.hairline(colorScheme), lineWidth: 1)
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
+                                Text("All Projects")
+                                if viewModel.selectedProjectId == nil {
+                                    Image(systemName: "checkmark")
                                 }
                             }
-                            .padding(.horizontal, 16)
                         }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "folder")
+                                .font(.caption)
+                            Text(viewModel.projectName(for: viewModel.selectedProjectId) ?? "All Projects")
+                                .font(.subheadline.weight(.medium))
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .foregroundStyle(.primary.opacity(0.88))
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 9)
+                        .background(ClaudeTheme.userBubble(colorScheme))
+                        .clipShape(Capsule())
                     }
+                    .buttonStyle(.plain)
 
-                    // 2. Projects List — Tap to Continue Latest Chat
-                    let orderedProjects = viewModel.sortedProjectsByRecentActivity
-                    if !orderedProjects.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("PROJECTS — TAP TO CONTINUE CHATTING")
-                                .font(.system(size: 11, weight: .semibold))
-                                .tracking(0.8)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 16)
-
-                            ForEach(orderedProjects) { project in
-                                homeProjectCard(project)
-                            }
+                    // Arrow button -> jumps straight to the latest chat in the selected Agent + Project
+                    Button {
+                        if let latest = latestMatchingChat {
+                            viewModel.openConversation(latest.id)
+                        } else {
+                            isHomeComposerFocused = true
                         }
+                    } label: {
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                            .background(latestMatchingChat != nil ? ClaudeTheme.accent : Color.secondary.opacity(0.4))
+                            .clipShape(Circle())
                     }
-
-                    // 3. Unassigned / General Chats (if any)
-                    let otherChats = viewModel.projects.isEmpty
-                        ? viewModel.conversations.filter {
-                            (!viewModel.includeArchived ? !$0.isArchived : true)
-                                && $0.agentId == viewModel.selectedAgentId
-                        }
-                        : viewModel.unassignedConversations(agentId: viewModel.selectedAgentId)
-
-                    if !otherChats.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(viewModel.projects.isEmpty ? "RECENT CHATS" : "OTHER CHATS")
-                                .font(.system(size: 11, weight: .semibold))
-                                .tracking(0.8)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 16)
-
-                            ForEach(otherChats) { conv in
-                                Button {
-                                    viewModel.openConversation(conv.id)
-                                } label: {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "bubble.left.and.bubble.right.fill")
-                                            .font(.subheadline)
-                                            .foregroundStyle(ClaudeTheme.accent)
-                                            .frame(width: 38, height: 38)
-                                            .background(ClaudeTheme.userBubble(colorScheme))
-                                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text(conv.displayTitle)
-                                                .font(.body.weight(.semibold))
-                                                .foregroundStyle(.primary)
-                                                .lineLimit(1)
-                                            Text("\(viewModel.agentDisplayName(for: conv.agentId)) · \(conv.relativeTimeText)")
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Spacer()
-                                        Image(systemName: "chevron.right")
-                                            .font(.caption.weight(.semibold))
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .padding(14)
-                                    .background(ClaudeTheme.surface(colorScheme))
-                                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 16)
-                                            .stroke(ClaudeTheme.hairline(colorScheme), lineWidth: 1)
-                                    )
-                                }
-                                .buttonStyle(.plain)
-                                .padding(.horizontal, 16)
-                            }
-                        }
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Continue Latest Chat")
                 }
-                .padding(.top, 10)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 16)
+
+                // Subtle caption showing which chat the arrow opens (also tappable)
+                if let latest = latestMatchingChat {
+                    Button {
+                        viewModel.openConversation(latest.id)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("Continue \(latest.displayTitle) · \(latest.relativeTimeText)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Quick starter prompts
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        starterChip("Summarize git changes")
+                        starterChip("Review plan & next steps")
+                        starterChip("Run the test suite")
+                    }
+                    .padding(.horizontal, 20)
+                }
+                .padding(.top, 2)
             }
-            .refreshable {
-                await viewModel.connectAndRefresh()
-            }
+
+            Spacer()
 
             if let err = viewModel.actionError, !err.isEmpty {
                 HStack(spacing: 8) {
@@ -770,7 +763,7 @@ public struct RootView: View {
                 .padding(.bottom, 6)
             }
 
-            // Bottom 2-row composer (if starting a fresh chat in the selected Project + Agent)
+            // Floating Chin Composer (creates a new conversation immediately on Send)
             floatingHomeComposer
                 .padding(.horizontal, 14)
                 .padding(.bottom, 12)
@@ -778,123 +771,23 @@ public struct RootView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder
-    private func homeProjectCard(_ project: AGProject) -> some View {
-        let projectChats = viewModel.conversations(forProject: project, agentId: viewModel.selectedAgentId)
-        let latestChat = projectChats.first
-        let isSelectedForNewChat = viewModel.selectedProjectId == project.id
-
-        HStack(spacing: 12) {
-            Button {
-                viewModel.selectProject(project.id)
-                if let latestChat {
-                    viewModel.openConversation(latestChat.id)
-                }
-            } label: {
-                HStack(spacing: 12) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(isSelectedForNewChat ? ClaudeTheme.accent.opacity(0.18) : ClaudeTheme.userBubble(colorScheme))
-                            .frame(width: 44, height: 44)
-                        Image(systemName: "folder.fill")
-                            .font(.system(size: 18, weight: .semibold))
-                            .foregroundStyle(isSelectedForNewChat ? ClaudeTheme.accent : .primary)
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text(project.name)
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                            if latestChat?.isRunning == true {
-                                Circle()
-                                    .fill(Color.green)
-                                    .frame(width: 8, height: 8)
-                            }
-                        }
-
-                        if let latestChat {
-                            Text("\(latestChat.displayTitle) · \(latestChat.relativeTimeText)")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        } else {
-                            Text("No \(viewModel.agentDisplayName(for: viewModel.selectedAgentId)) chat yet — type below to start")
-                                .font(.caption)
-                                .foregroundStyle(isSelectedForNewChat ? ClaudeTheme.accent : .secondary)
-                                .lineLimit(1)
-                        }
-                    }
-
-                    Spacer(minLength: 4)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            if projectChats.count > 1 {
-                Menu {
-                    Section("Continue Chat in \(project.name)") {
-                        ForEach(projectChats) { conv in
-                            Button {
-                                viewModel.selectProject(project.id)
-                                viewModel.openConversation(conv.id)
-                            } label: {
-                                Text("\(conv.displayTitle) (\(conv.relativeTimeText))")
-                            }
-                        }
-                    }
-                    Divider()
-                    Button {
-                        viewModel.selectProject(project.id)
-                    } label: {
-                        Label("Select for New Chat Below", systemImage: "plus.bubble")
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("\(projectChats.count)")
-                            .font(.caption.weight(.bold))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .bold))
-                    }
-                    .foregroundStyle(.primary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-                    .background(ClaudeTheme.userBubble(colorScheme))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-            } else {
-                Button {
-                    viewModel.selectProject(project.id)
-                    if let latestChat {
-                        viewModel.openConversation(latestChat.id)
-                    }
-                } label: {
-                    Image(systemName: latestChat != nil ? "arrow.right.circle.fill" : "plus.circle")
-                        .font(.system(size: 22))
-                        .foregroundStyle(latestChat != nil ? ClaudeTheme.accent : .secondary)
-                }
-                .buttonStyle(.plain)
-            }
+    private func starterChip(_ prompt: String) -> some View {
+        Button {
+            viewModel.draftPrompt = prompt
+        } label: {
+            Text(prompt)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(ClaudeTheme.surface(colorScheme))
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(ClaudeTheme.hairline(colorScheme), lineWidth: 1)
+                )
         }
-        .padding(14)
-        .background(ClaudeTheme.surface(colorScheme))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(isSelectedForNewChat ? ClaudeTheme.accent : ClaudeTheme.hairline(colorScheme), lineWidth: isSelectedForNewChat ? 1.5 : 1)
-        )
-        .padding(.horizontal, 16)
-    }
-
-    private var homeComposerPlaceholder: String {
-        let agentName = viewModel.agentDisplayName(for: viewModel.selectedAgentId)
-        if let pName = viewModel.projectName(for: viewModel.selectedProjectId) {
-            return "New \(agentName) chat in \(pName)…"
-        }
-        return "Start a new \(agentName) chat…"
+        .buttonStyle(.plain)
     }
 
     private var floatingHomeComposer: some View {
@@ -927,9 +820,10 @@ public struct RootView: View {
                 }
             }
 
-            TextField(homeComposerPlaceholder, text: $viewModel.draftPrompt, axis: .vertical)
+            TextField("How can I help you today?", text: $viewModel.draftPrompt, axis: .vertical)
                 .lineLimit(2...6)
                 .font(.body)
+                .focused($isHomeComposerFocused)
 
             HStack(spacing: 8) {
                 Menu {
@@ -965,43 +859,20 @@ public struct RootView: View {
                 }
                 .buttonStyle(.plain)
 
-                Menu {
-                    Button("All Projects / No Folder") {
-                        viewModel.selectProject(nil)
-                    }
-                    ForEach(viewModel.projects) { project in
-                        Button(project.name) {
-                            viewModel.selectProject(project.id)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "folder")
-                            .font(.caption2)
-                        Text(viewModel.projectName(for: viewModel.selectedProjectId) ?? "Select Project")
-                            .font(.caption.weight(.medium))
-                            .lineLimit(1)
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 8, weight: .bold))
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(ClaudeTheme.userBubble(colorScheme).opacity(0.7))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-
                 Button { showModelMenu = true } label: {
                     HStack(spacing: 4) {
                         Text(viewModel.selectedModel.shortName)
                             .font(.caption.weight(.medium))
+                        if viewModel.selectedEffort != .auto {
+                            Text("· \(viewModel.selectedEffort.displayName)")
+                                .font(.caption2)
+                        }
                         Image(systemName: "chevron.down")
                             .font(.system(size: 8, weight: .bold))
                     }
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, 6)
                     .background(ClaudeTheme.userBubble(colorScheme).opacity(0.7))
                     .clipShape(Capsule())
                 }
