@@ -28,7 +28,7 @@ function summarizeToolArgs(name, args) {
   };
   if (args.toolSummary) return unquote(args.toolSummary);
   if (args.focus) return unquote(args.focus);
-  if (args.Path) return path.basename(unquote(args.Path));
+  if (args.Path) return path.basename(unquote(args.Path).replace(/\\/g, "/"));
   if (args.query) return unquote(args.query);
   if (args.CommandLine) {
     const cmd = unquote(args.CommandLine);
