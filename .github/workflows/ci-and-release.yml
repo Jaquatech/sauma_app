@@ -80,6 +80,12 @@ jobs:
           fi
           chmod 600 "$KEY_PATH"
 
+          export ASC_KEY_PATH="$KEY_PATH"
+          REPO_ROOT="$PWD"
+          CERT_SNAPSHOT="/tmp/asc-pre-certs.json"
+          node "$REPO_ROOT/scripts/asc-ci-signing.mjs" pre "$CERT_SNAPSHOT"
+          trap 'node "$REPO_ROOT/scripts/asc-ci-signing.mjs" post "$CERT_SNAPSHOT" || true' EXIT
+
           cd ios
           xcodebuild -project Sauma.xcodeproj \
             -scheme Sauma \
