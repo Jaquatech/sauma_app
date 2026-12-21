@@ -22,6 +22,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "1.1.1",
+          "date": "2026-12-21T12:07:53Z",
+          "localizedDescription": "Release v1.1.1 — bundled app icon & AltStore/SideStore source fix.",
+          "downloadURL": "https://github.com/Jaquatech/antigravity-iphone/releases/download/v1.1.1/AntigravityMobile.ipa",
+          "size": 5121048,
+          "minOSVersion": "17.0",
+          "sha256": "0b66a5a6d86ebbd0e68c0a580412f82b8a1ce1074bd8ac0e99aad47bf292a893"
+        },
+        {
           "version": "1.1.0",
           "buildVersion": "2",
           "date": "2026-12-21T11:47:18Z",
