@@ -9,6 +9,7 @@ struct ChatDetailView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var selectedArtifact: AGArtifact?
+    @FocusState private var isComposerFocused: Bool
 
     private var snapshot: ConversationSnapshot? {
         viewModel.activeSnapshot?.conversation.id == conversationId ? viewModel.activeSnapshot : nil
@@ -122,6 +123,12 @@ struct ChatDetailView: View {
                 .padding(14)
             }
             .defaultScrollAnchor(.bottom)
+            .scrollDismissesKeyboard(.interactively)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                isComposerFocused = false
+                dismissKeyboard()
+            }
             .onChange(of: messages.count) { _, _ in
                 if let lastID = messages.last?.id {
                     withAnimation(.easeOut(duration: 0.2)) {
@@ -221,6 +228,7 @@ struct ChatDetailView: View {
             TextField("Reply to \(viewModel.agentDisplayName(for: conversation?.agentId))…", text: $viewModel.draftPrompt, axis: .vertical)
                 .lineLimit(2...6)
                 .font(.body)
+                .focused($isComposerFocused)
 
             HStack(spacing: 8) {
                 Menu {
@@ -278,6 +286,20 @@ struct ChatDetailView: View {
                 .buttonStyle(.plain)
 
                 Spacer()
+
+                if isComposerFocused {
+                    Button {
+                        isComposerFocused = false
+                        dismissKeyboard()
+                    } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 34, height: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hide Keyboard")
+                }
 
                 Button {
                     onRequestAttachment(.voiceNote)

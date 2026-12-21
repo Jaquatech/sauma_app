@@ -124,9 +124,11 @@ public final class AppViewModel {
             return match.name
         }
         switch agentId {
-        case "antigravity-desktop": return "Antigravity"
+        case "antigravity-desktop": return "Antigravity Desktop"
         case "antigravity-cli": return "Antigravity CLI"
         case "claude-code": return "Claude Code"
+        case "grok-bot": return "Grok Bot"
+        case "github-copilot": return "GitHub Copilot"
         case "codex": return "Codex"
         case "gemini-cli": return "Gemini CLI"
         case "opencode": return "OpenCode"
@@ -249,7 +251,7 @@ public final class AppViewModel {
     /// optionally scoped to `agentId`.
     public func conversations(forProject project: AGProject, agentId: String? = nil) -> [AGConversation] {
         let effectiveAgent = agentId ?? project.agentId
-        if project.id.hasPrefix("claude_proj_") {
+        if project.id.hasPrefix("claude_proj_") || project.id.hasPrefix("grokbot_proj_") {
             return conversations.filter { conv in
                 if !includeArchived && conv.isArchived { return false }
                 if let effectiveAgent, !effectiveAgent.isEmpty, conv.agentId != effectiveAgent { return false }

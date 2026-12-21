@@ -7,6 +7,7 @@ import { renderQrTerminal } from "./qr.mjs";
 import { SaumaSyncDB } from "./syncDb.mjs";
 import { AcpManager, detectAgents } from "./acpAdapter.mjs";
 import { ClaudeStore } from "./claudeStore.mjs";
+import { GrokbotStore } from "./grokbotStore.mjs";
 import { LogRingBuffer, CommandHistory } from "./diagnostics.mjs";
 import { createBridgeServer } from "./httpServer.mjs";
 
@@ -46,6 +47,7 @@ const claudeStore = new ClaudeStore({
   logBuffer,
   annotationsPath: `${config.dataDir}/claude-annotations.json`,
 });
+const grokbotStore = new GrokbotStore({ logBuffer });
 
 const server = createBridgeServer({
   config,
@@ -55,6 +57,7 @@ const server = createBridgeServer({
   syncDb,
   acpManager,
   claudeStore,
+  grokbotStore,
   logBuffer,
   commandHistory,
 });

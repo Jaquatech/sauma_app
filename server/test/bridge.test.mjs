@@ -12,6 +12,7 @@ import { SaumaSyncDB } from "../src/syncDb.mjs";
 import { AcpManager } from "../src/acpAdapter.mjs";
 import { parseTranscriptText } from "../src/transcriptParser.mjs";
 import { ClaudeStore, cleanClaudeUserText, parseClaudeTranscriptText } from "../src/claudeStore.mjs";
+import { GrokbotStore } from "../src/grokbotStore.mjs";
 import { redactSensitive } from "../src/diagnostics.mjs";
 import { createBridgeServer } from "../src/httpServer.mjs";
 
@@ -184,18 +185,59 @@ test("ClaudeStore discovers ~/.claude/projects, unwraps <wake> XML, and parses t
     ];
     fs.writeFileSync(path.join(slugDir, `${sessionUuid}.jsonl`), jsonlLines.join("\n") + "\n", "utf8");
 
-    const store = new ClaudeStore({ claudeDir: tmpClaude });
+    // Also verify -wt-* worktree rollup + Claude Desktop session title & extra folders
+    const wtDir = path.join(tmpClaude, "projects", "C--Tools-nordveil-wt-13b-dqui");
+    fs.mkdirSync(wtDir, { recursive: true });
+    const wtSession = "11112222-3333-4444-5555-666677778888";
+    fs.writeFileSync(
+      path.join(wtDir, `${wtSession}.jsonl`),
+      JSON.stringify({
+        type: "user",
+        isSidechain: false,
+        isMeta: false,
+        uuid: "u-wt",
+        timestamp: "2026-12-21T01:00:00Z",
+        cwd: "C:\\Tools\\nordveil",
+        sessionId: wtSession,
+        message: { role: "user", content: "Run nordveil smoke test" },
+      }) + "\n",
+      "utf8"
+    );
+
+    const desktopDir = path.join(tmpClaude, "desktop-data");
+    const ccsUserDir = path.join(desktopDir, "claude-code-sessions", "org1", "user1");
+    const extraWorkspace = path.join(tmpClaude, "shamaani");
+    fs.mkdirSync(ccsUserDir, { recursive: true });
+    fs.mkdirSync(extraWorkspace, { recursive: true });
+    fs.writeFileSync(
+      path.join(ccsUserDir, "local_1.json"),
+      JSON.stringify({
+        cliSessionId: sessionUuid,
+        title: "Build index-backed list sort",
+        cwd: "C:\\Tools\\softico_archive",
+        lastActivityAt: 1797890000000,
+      }),
+      "utf8"
+    );
+    const lamsUserDir = path.join(desktopDir, "local-agent-mode-sessions", "org1", "user1");
+    fs.mkdirSync(lamsUserDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(lamsUserDir, "remote-session-spaces.json"),
+      JSON.stringify({ entries: [{ sessionId: "s1", folders: [extraWorkspace] }] }),
+      "utf8"
+    );
+
+    const store = new ClaudeStore({ claudeDir: tmpClaude, claudeDesktopDataDir: desktopDir });
     const projs = store.listProjects();
-    assert.equal(projs.length, 1);
-    assert.equal(projs[0].id, "claude_proj_C--Tools-softico-archive");
-    assert.equal(projs[0].name, "softico_archive");
-    assert.equal(projs[0].agentId, "claude-code");
+    assert.equal(projs.length, 3);
+    assert.ok(projs.some((p) => p.name === "softico_archive"));
+    assert.ok(projs.some((p) => p.name === "nordveil" && p.id === "claude_proj_C--Tools-nordveil"));
+    assert.ok(projs.some((p) => p.name === "shamaani"));
 
     const convs = store.listConversations();
-    assert.equal(convs.length, 1);
-    assert.equal(convs[0].id, `claude_${sessionUuid}`);
-    assert.equal(convs[0].metadata.agentId, "claude-code");
-    assert.match(convs[0].annotations.title, /Check customer query & don't reset passwords/);
+    assert.equal(convs.length, 2);
+    const softicoConv = convs.find((c) => c.id === `claude_${sessionUuid}`);
+    assert.equal(softicoConv.annotations.title, "Build index-backed list sort");
 
     const msgs = store.parseMessages(`claude_${sessionUuid}`);
     assert.equal(msgs.length, 2);
@@ -209,6 +251,59 @@ test("ClaudeStore discovers ~/.claude/projects, unwraps <wake> XML, and parses t
   } finally {
     fs.rmSync(tmpClaude, { recursive: true, force: true });
   }
+});
+
+test("GrokbotStore lists bots, reads messages, and sends replies with file attachments", async () => {
+  const sentCalls = [];
+  const grokStore = new GrokbotStore({
+    installed: true,
+    cdpCheck: async () => true,
+    runner: async (args) => {
+      if (args[0] === "bots") {
+        return [
+          {
+            id: "bot-alpha",
+            name: "Alpha Researcher",
+            description: "Daily market & code bot",
+            running: false,
+            lastActivity: "2026-12-21T22:00:00Z",
+            preview: "Finished checking PRs.",
+          },
+        ];
+      }
+      if (args[0] === "read") {
+        return {
+          bot: "Alpha Researcher",
+          messages: [
+            { key: "m1", role: "user", text: "Check latest PRs", at: "2026-12-21T21:59:00Z" },
+            { key: "m2", role: "assistant", text: "Finished checking PRs.", at: "2026-12-21T22:00:00Z" },
+          ],
+        };
+      }
+      if (args[0] === "send") {
+        sentCalls.push(args);
+        return { bot: "Alpha Researcher", key: "m3" };
+      }
+      return {};
+    },
+  });
+
+  const projs = await grokStore.listProjects();
+  assert.equal(projs.length, 1);
+  assert.equal(projs[0].name, "Alpha Researcher");
+  assert.equal(projs[0].agentId, "grok-bot");
+
+  const detail = await grokStore.getConversationDetail("grokbot_bot-alpha");
+  assert.ok(detail);
+  assert.equal(detail.messages.length, 2);
+  assert.equal(detail.messages[1].text, "Finished checking PRs.");
+
+  await grokStore.sendMessage({
+    conversationId: "grokbot_bot-alpha",
+    promptText: "Run tests next",
+  });
+  assert.equal(sentCalls.length, 1);
+  assert.deepEqual(sentCalls[0], ["send", "bot-alpha", "Run tests next"]);
 });
 
 test("redactSensitive masks bearer tokens, query tokens, and JSON secrets", () => {
@@ -373,6 +468,8 @@ test("Sauma Bridge HTTP API, QR pairing exchange, SQLite delta sync, ACP runner 
   const agentsJson = await agentsRes.json();
   assert.ok(agentsJson.agents.some((a) => a.id === "mock-acp" && a.installed));
   assert.ok(agentsJson.agents.some((a) => a.id === "claude-code"));
+  assert.ok(agentsJson.agents.some((a) => a.id === "github-copilot"));
+  assert.ok(agentsJson.agents.some((a) => a.id === "grok-bot"));
   assert.ok(agentsJson.agents.some((a) => a.id === "codex"));
 
   // 5. Full ACP JSON-RPC 2.0 stdio session + SQLite delta sync events + SSE

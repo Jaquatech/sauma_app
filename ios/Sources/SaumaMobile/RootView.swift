@@ -20,6 +20,8 @@ public struct RootView: View {
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
     @State private var showRenameAlert = false
     @State private var renameText = ""
+    @State private var showProjectPickerSheet = false
+    @State private var projectPickerQuery = ""
     @FocusState private var isHomeComposerFocused: Bool
 
     public init(viewModel: AppViewModel) {
@@ -180,6 +182,10 @@ public struct RootView: View {
                 selectedEffort: $viewModel.selectedEffort
             )
             .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showProjectPickerSheet) {
+            projectPickerSheetView
+                .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showVoiceRecorder) {
             VoiceNoteRecorderSheet { recorded in
@@ -614,27 +620,11 @@ public struct RootView: View {
                     }
                     .buttonStyle(.plain)
 
-                    Menu {
-                        ForEach(viewModel.sortedProjectsByRecentActivity) { project in
-                            let latestInProj = viewModel.conversations(
-                                forProject: project,
-                                agentId: viewModel.selectedAgentId
-                            ).first
-                            Button {
-                                viewModel.selectProject(project.id)
-                            } label: {
-                                HStack {
-                                    if let latestInProj {
-                                        Text("\(project.name) · \(latestInProj.relativeTimeText)")
-                                    } else {
-                                        Text(project.name)
-                                    }
-                                    if viewModel.selectedProjectId == project.id {
-                                        Image(systemName: "checkmark")
-                                    }
-                                }
-                            }
-                        }
+                    Button {
+                        isHomeComposerFocused = false
+                        dismissKeyboard()
+                        projectPickerQuery = ""
+                        showProjectPickerSheet = true
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "folder")
@@ -646,6 +636,11 @@ public struct RootView: View {
                             )
                                 .font(.subheadline.weight(.medium))
                                 .lineLimit(1)
+                            if viewModel.sortedProjectsByRecentActivity.count > 1 {
+                                Text("(\(viewModel.sortedProjectsByRecentActivity.count))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                             Image(systemName: "chevron.down")
                                 .font(.system(size: 9, weight: .semibold))
                         }
@@ -742,6 +737,74 @@ public struct RootView: View {
                 .padding(.bottom, 12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if isHomeComposerFocused {
+                isHomeComposerFocused = false
+                dismissKeyboard()
+            }
+        }
+    }
+
+    private var projectPickerSheetView: some View {
+        let allProjects = viewModel.sortedProjectsByRecentActivity
+        let trimmed = projectPickerQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered = trimmed.isEmpty
+            ? allProjects
+            : allProjects.filter { $0.name.lowercased().contains(trimmed) }
+
+        return NavigationStack {
+            List {
+                ForEach(filtered) { project in
+                    let chats = viewModel.conversations(forProject: project, agentId: viewModel.selectedAgentId)
+                    let latest = chats.first
+                    let isSelected = viewModel.selectedProjectId == project.id
+                    Button {
+                        viewModel.selectProject(project.id)
+                        showProjectPickerSheet = false
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "folder.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(isSelected ? ClaudeTheme.accent : .secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(project.name)
+                                    .font(.body.weight(isSelected ? .semibold : .regular))
+                                    .foregroundStyle(.primary)
+                                if let latest {
+                                    Text("\(latest.displayTitle) · \(latest.relativeTimeText)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            Spacer()
+                            if !chats.isEmpty {
+                                Text("\(chats.count)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            if isSelected {
+                                Image(systemName: "checkmark")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(ClaudeTheme.accent)
+                            }
+                        }
+                        .padding(.vertical, 3)
+                    }
+                }
+            }
+            .searchable(text: $projectPickerQuery, prompt: "Filter \(allProjects.count) projects…")
+            .navigationTitle("\(viewModel.agentDisplayName(for: viewModel.selectedAgentId)) Projects")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { showProjectPickerSheet = false }
+                }
+            }
+        }
     }
 
     private func starterChip(_ prompt: String) -> some View {
@@ -852,6 +915,20 @@ public struct RootView: View {
                 .buttonStyle(.plain)
 
                 Spacer()
+
+                if isHomeComposerFocused {
+                    Button {
+                        isHomeComposerFocused = false
+                        dismissKeyboard()
+                    } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(width: 34, height: 34)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Hide Keyboard")
+                }
 
                 Button {
                     triggerAttachmentPicker(.voiceNote)

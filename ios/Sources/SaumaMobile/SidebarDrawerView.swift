@@ -20,7 +20,7 @@ struct SidebarDrawerView: View {
     @State private var handoffNotice: String?
     @State private var showAllProjects = false
 
-    private let initialProjectLimit = 8
+    private let initialProjectLimit = 6
 
     private var filteredProjects: [AGProject] {
         let q = viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -300,21 +300,21 @@ struct SidebarDrawerView: View {
                                     }
                                 } label: {
                                     HStack(spacing: 8) {
-                                        Image(systemName: showAllProjects ? "chevron.up" : "ellipsis")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                        Image(systemName: showAllProjects ? "chevron.up" : "chevron.down")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(ClaudeTheme.accent)
                                             .frame(width: 16)
                                         Text(
                                             showAllProjects
-                                                ? "Show less"
-                                                : "More (\(filteredProjects.count - initialProjectLimit))…"
+                                                ? "Show fewer projects"
+                                                : "Show all \(filteredProjects.count) projects"
                                         )
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(ClaudeTheme.accent)
                                         Spacer()
                                     }
                                     .padding(.horizontal, 12)
-                                    .padding(.vertical, 8)
+                                    .padding(.vertical, 9)
                                     .padding(.horizontal, 6)
                                     .contentShape(Rectangle())
                                 }
@@ -340,6 +340,7 @@ struct SidebarDrawerView: View {
                 }
                 .padding(.vertical, 6)
             }
+            .scrollDismissesKeyboard(.interactively)
             .refreshable {
                 await viewModel.connectAndRefresh()
             }

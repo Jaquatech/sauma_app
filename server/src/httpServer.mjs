@@ -8,6 +8,7 @@ import { renderQrTerminal, renderQrPng } from "./qr.mjs";
 import { SaumaSyncDB } from "./syncDb.mjs";
 import { AcpManager, detectAgents } from "./acpAdapter.mjs";
 import { ClaudeStore } from "./claudeStore.mjs";
+import { GrokbotStore } from "./grokbotStore.mjs";
 import { LogRingBuffer, CommandHistory, getSystemTelemetry } from "./diagnostics.mjs";
 import {
   resolveProjectFolder,
@@ -150,6 +151,7 @@ export function createBridgeServer({
   customAgents = [],
   acpManager = null,
   claudeStore = null,
+  grokbotStore = null,
   logBuffer = new LogRingBuffer(),
   commandHistory = new CommandHistory(),
 }) {
@@ -163,9 +165,11 @@ export function createBridgeServer({
         ? path.join(config.dataDir, "claude-annotations.json")
         : null,
     });
-  const listAllProjects = ({ includeSidecars = false } = {}) => [
+  const resolvedGrokbotStore = grokbotStore || new GrokbotStore({ logBuffer });
+  const listAllProjects = async ({ includeSidecars = false } = {}) => [
     ...lsClient.listProjects({ includeSidecars }),
     ...resolvedClaudeStore.listProjects(),
+    ...(await resolvedGrokbotStore.listProjects()),
   ];
   const startedAt = Date.now();
   logBuffer.push("INFO", `Sauma Bridge initialized for ${config.machineName}`);
@@ -337,7 +341,7 @@ export function createBridgeServer({
         } catch (err) {
           lsError = err.message;
         }
-        const projects = listAllProjects({ includeSidecars: false });
+        const projects = await listAllProjects({ includeSidecars: false });
         sendJson(res, 200, {
           ok: true,
           machineName: config.machineName,
@@ -423,7 +427,7 @@ export function createBridgeServer({
           instances = [];
         }
         const activeInstance = instances.find((i) => i.isActive) || instances[0] || null;
-        const projects = listAllProjects({ includeSidecars: false });
+        const projects = await listAllProjects({ includeSidecars: false });
         sendJson(res, 200, {
           machineName: config.machineName,
           platform: process.platform,
@@ -455,7 +459,7 @@ export function createBridgeServer({
         } catch {
           lsInfo = null;
         }
-        const projects = lsClient.listProjects({ includeSidecars: false });
+        const projects = await listAllProjects({ includeSidecars: false });
         const system = getSystemTelemetry({
           config,
           lsInfo,
@@ -474,7 +478,7 @@ export function createBridgeServer({
       if (req.method === "GET" && pathname === "/api/projects") {
         const includeSidecars = url.searchParams.get("includeSidecars") === "true";
         const agentId = url.searchParams.get("agentId") || "";
-        let projects = listAllProjects({ includeSidecars });
+        let projects = await listAllProjects({ includeSidecars });
         if (agentId) {
           projects = projects.filter((p) => !p.agentId || p.agentId === agentId);
         }
@@ -565,9 +569,16 @@ export function createBridgeServer({
           projectId,
           includeArchived,
         });
+        const grokbotConversations = await resolvedGrokbotStore.listConversations({
+          projectId,
+        });
         let lsConversations = [];
         let nextPageToken = null;
-        if (!projectId || !ClaudeStore.isClaudeProjectId(projectId)) {
+        if (
+          !projectId ||
+          (!ClaudeStore.isClaudeProjectId(projectId) &&
+            !GrokbotStore.isGrokbotProjectId(projectId))
+        ) {
           try {
             const result = await lsClient.listConversations({
               projectId,
@@ -578,13 +589,14 @@ export function createBridgeServer({
             lsConversations = result.conversations.map(tagLsConversation);
             nextPageToken = result.nextPageToken;
           } catch {
-            // Antigravity Desktop App may be closed; still return ACP & Claude conversations cleanly.
+            // Antigravity Desktop App may be closed; still return ACP, Claude & Grok Bot conversations cleanly.
           }
         }
 
         const merged = sortConversationsByUpdated([
           ...acpConversations,
           ...claudeConversations,
+          ...grokbotConversations,
           ...lsConversations,
         ]);
         sendJson(res, 200, { conversations: merged, nextPageToken });
@@ -619,10 +631,26 @@ export function createBridgeServer({
           return;
         }
 
+        if (requestedAgentId === "grok-bot") {
+          const grokConvs = await resolvedGrokbotStore.listConversations({
+            projectId: body.projectId || undefined,
+          });
+          const targetConv = grokConvs[0] || resolvedGrokbotStore._placeholderConversation();
+          if ((body.prompt && String(body.prompt).trim()) || attachmentMetas.length > 0) {
+            await resolvedGrokbotStore.sendMessage({
+              conversationId: targetConv.id,
+              promptText: body.prompt || "",
+              attachmentPaths: attachmentMetas.map((m) => m.storedPath),
+            });
+          }
+          sendJson(res, 201, { conversation: targetConv });
+          return;
+        }
+
         // Resolve project folder for ACP cwd
         let cwd = process.cwd();
         if (body.projectId) {
-          const projects = listAllProjects({ includeSidecars: false });
+          const projects = await listAllProjects({ includeSidecars: false });
           const proj = projects.find((p) => p.id === body.projectId);
           if (proj?.folders?.[0] && fs.existsSync(proj.folders[0])) {
             cwd = proj.folders[0];
@@ -746,6 +774,11 @@ export function createBridgeServer({
                 const messages = resolvedClaudeStore.parseMessages(convId);
                 syncDb.syncTranscriptSnapshot(convId, conversation, messages);
               }
+            } else if (GrokbotStore.isGrokbotSessionId(convId)) {
+              const detail = await resolvedGrokbotStore.getConversationDetail(convId);
+              if (detail) {
+                syncDb.syncTranscriptSnapshot(convId, detail.conversation, detail.messages);
+              }
             } else {
               const conversation = tagLsConversation(await lsClient.getConversation(convId));
               const messages = parseTranscript(convId, brainRoot);
@@ -779,6 +812,55 @@ export function createBridgeServer({
 
         const isAcp = AcpManager.isAcpSessionId(convId);
         const isClaude = ClaudeStore.isClaudeSessionId(convId);
+        const isGrokbot = GrokbotStore.isGrokbotSessionId(convId);
+
+        if (isGrokbot) {
+          const sendGrokbotSnapshotIfChanged = async (force = false) => {
+            if (closed) return;
+            try {
+              const detail = await resolvedGrokbotStore.getConversationDetail(convId);
+              if (!detail) {
+                if (force) writeSseEvent(res, "error", { error: "Grok Bot session not found" });
+                return;
+              }
+              const lastMsg = detail.messages[detail.messages.length - 1];
+              const key = [
+                detail.conversation.state?.runState || "",
+                detail.messages.length,
+                lastMsg?.id || "",
+                lastMsg?.text?.length || 0,
+                lastMsg?.isComplete ? "1" : "0",
+              ].join("|");
+              if (force || key !== lastKey) {
+                lastKey = key;
+                const seq = syncDb.syncTranscriptSnapshot(
+                  convId,
+                  detail.conversation,
+                  detail.messages
+                );
+                writeSseEvent(res, "snapshot", {
+                  conversation: detail.conversation,
+                  messages: detail.messages,
+                  artifacts: [],
+                  seq,
+                });
+              }
+            } catch (err) {
+              if (force) writeSseEvent(res, "error", { error: err.message });
+            }
+          };
+          await sendGrokbotSnapshotIfChanged(true);
+          const pollTimer = setInterval(() => void sendGrokbotSnapshotIfChanged(false), 1500);
+          const heartbeatTimer = setInterval(() => {
+            if (!closed) res.write(": heartbeat\n\n");
+          }, 15000);
+          req.on("close", () => {
+            closed = true;
+            clearInterval(pollTimer);
+            clearInterval(heartbeatTimer);
+          });
+          return;
+        }
 
         if (isClaude) {
           const sendClaudeSnapshotIfChanged = (force = false) => {
@@ -954,6 +1036,15 @@ export function createBridgeServer({
           sendJson(res, 200, { ok: true });
           return;
         }
+        if (GrokbotStore.isGrokbotSessionId(convId)) {
+          await resolvedGrokbotStore.sendMessage({
+            conversationId: convId,
+            promptText: body.prompt || "",
+            attachmentPaths: attachmentMetas.map((m) => m.storedPath),
+          });
+          sendJson(res, 200, { ok: true });
+          return;
+        }
         await lsClient.sendMessage({
           conversationId: convId,
           promptText,
@@ -970,6 +1061,7 @@ export function createBridgeServer({
         const convId = convMatch[1];
         const isAcp = AcpManager.isAcpSessionId(convId);
         const isClaude = ClaudeStore.isClaudeSessionId(convId);
+        const isGrokbot = GrokbotStore.isGrokbotSessionId(convId);
 
         if (req.method === "GET") {
           if (isAcp) {
@@ -992,6 +1084,25 @@ export function createBridgeServer({
             const messages = resolvedClaudeStore.parseMessages(convId);
             const seq = syncDb.syncTranscriptSnapshot(convId, conversation, messages);
             sendJson(res, 200, { conversation, messages, artifacts: [], seq });
+            return;
+          }
+          if (isGrokbot) {
+            const detail = await resolvedGrokbotStore.getConversationDetail(convId);
+            if (!detail) {
+              sendJson(res, 404, { error: "Grok Bot conversation not found" });
+              return;
+            }
+            const seq = syncDb.syncTranscriptSnapshot(
+              convId,
+              detail.conversation,
+              detail.messages
+            );
+            sendJson(res, 200, {
+              conversation: detail.conversation,
+              messages: detail.messages,
+              artifacts: [],
+              seq,
+            });
             return;
           }
           const conversation = tagLsConversation(await lsClient.getConversation(convId));
@@ -1063,6 +1174,7 @@ export function createBridgeServer({
     syncDb,
     acpManager: resolvedAcpManager,
     claudeStore: resolvedClaudeStore,
+    grokbotStore: resolvedGrokbotStore,
     pairingManager,
   };
   return server;
