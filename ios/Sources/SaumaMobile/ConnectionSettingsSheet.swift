@@ -3,6 +3,7 @@ import SaumaCore
 
 struct ConnectionSettingsSheet: View {
     @Bindable var viewModel: AppViewModel
+    var startInAddMode: Bool = false
     @Environment(\.dismiss) private var dismiss
 
     @State private var name = ""
@@ -51,26 +52,36 @@ struct ConnectionSettingsSheet: View {
                     Button {
                         showQRScanner = true
                     } label: {
-                        Label("Scan Terminal QR Code", systemImage: "qrcode.viewfinder")
-                            .fontWeight(.semibold)
+                        HStack(spacing: 10) {
+                            Image(systemName: "qrcode.viewfinder")
+                                .font(.title3.weight(.semibold))
+                            Text("Scan QR Code to Add Connection")
+                                .font(.body.weight(.semibold))
+                            Spacer()
+                        }
+                        .padding(.vertical, 6)
                     }
 
                     Button {
                         pastePairingFromClipboard()
                     } label: {
                         Label("Paste Pairing Link from Clipboard", systemImage: "doc.on.clipboard")
+                            .padding(.vertical, 4)
                     }
 
-                    Button {
-                        viewModel.enterDemoMode()
-                        dismiss()
-                    } label: {
-                        Label("Try Interactive Demo Mode", systemImage: "play.circle")
+                    if !startInAddMode {
+                        Button {
+                            viewModel.enterDemoMode()
+                            dismiss()
+                        } label: {
+                            Label("Try Interactive Demo Mode", systemImage: "play.circle")
+                                .padding(.vertical, 4)
+                        }
                     }
                 } header: {
-                    Text("Quick Pair")
+                    Text("Add New Connection")
                 } footer: {
-                    Text("Run 'npx -y sauma-bridge' on your Mac, Windows, or Linux machine and scan the printed QR code.")
+                    Text("Open http://127.0.0.1:8787 on your computer (or run 'npx -y sauma-bridge') and scan the QR code.")
                 }
 
                 Section {
@@ -125,7 +136,7 @@ struct ConnectionSettingsSheet: View {
                     .disabled(isTesting || baseURL.trimmingCharacters(in: .whitespaces).isEmpty || authToken.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-            .navigationTitle("Computers")
+            .navigationTitle(startInAddMode ? "Add Connection" : "Connections")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -140,7 +151,7 @@ struct ConnectionSettingsSheet: View {
                 }
             }
             .onAppear {
-                if let active = viewModel.activeProfile, !viewModel.isDemoMode, baseURL.isEmpty {
+                if !startInAddMode, let active = viewModel.activeProfile, !viewModel.isDemoMode, baseURL.isEmpty {
                     name = active.name
                     baseURL = active.baseURL
                     authToken = active.authToken

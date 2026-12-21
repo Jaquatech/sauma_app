@@ -236,6 +236,66 @@ public final class AppViewModel {
         filteredConversations.filter { !$0.isPinned }
     }
 
+    /// Returns non-archived conversations belonging to `project` (matching `projectId` or an exact
+    /// project-name title match when a conversation was started in another workspace window),
+    /// optionally scoped to `agentId`.
+    public func conversations(forProject project: AGProject, agentId: String? = nil) -> [AGConversation] {
+        let targetName = project.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let otherProjectNames: Set<String> = Set(
+            projects
+                .filter { $0.id != project.id }
+                .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        )
+
+        return conversations.filter { conv in
+            if !includeArchived && conv.isArchived { return false }
+            if let agentId, !agentId.isEmpty, conv.agentId != agentId { return false }
+
+            let titleNorm = conv.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if titleNorm == targetName {
+                return true
+            }
+            if conv.projectId == project.id {
+                // Avoid claiming a conversation whose title explicitly matches a different project
+                if otherProjectNames.contains(titleNorm) {
+                    return false
+                }
+                return true
+            }
+            return false
+        }
+    }
+
+    /// Projects ordered by most recent conversation activity for the currently selected agent (falling back to any agent).
+    public var sortedProjectsByRecentActivity: [AGProject] {
+        projects.sorted { lhs, rhs in
+            let lhsLatest = conversations(forProject: lhs, agentId: selectedAgentId).first?.state?.updateTime
+                ?? conversations(forProject: lhs, agentId: nil).first?.state?.updateTime
+                ?? ""
+            let rhsLatest = conversations(forProject: rhs, agentId: selectedAgentId).first?.state?.updateTime
+                ?? conversations(forProject: rhs, agentId: nil).first?.state?.updateTime
+                ?? ""
+            if lhsLatest != rhsLatest {
+                return lhsLatest > rhsLatest
+            }
+            return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+        }
+    }
+
+    /// Conversations not matched to any known project, optionally filtered by `agentId`.
+    public func unassignedConversations(agentId: String? = nil) -> [AGConversation] {
+        let claimedIds = Set(
+            projects.flatMap { proj in
+                conversations(forProject: proj, agentId: agentId).map(\.id)
+            }
+        )
+        return conversations.filter { conv in
+            if !includeArchived && conv.isArchived { return false }
+            if let agentId, !agentId.isEmpty, conv.agentId != agentId { return false }
+            return !claimedIds.contains(conv.id)
+        }
+    }
+
     public func addOrUpdateProfile(_ profile: MachineProfile, activate: Bool = true) {
         if isDemoMode {
             isDemoMode = false

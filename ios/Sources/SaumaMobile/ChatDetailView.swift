@@ -250,7 +250,7 @@ struct ChatDetailView: View {
                     Image(systemName: "plus")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 34, height: 34)
                         .background(ClaudeTheme.userBubble(colorScheme))
                         .clipShape(Circle())
                 }
@@ -285,7 +285,7 @@ struct ChatDetailView: View {
                     Image(systemName: "mic")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 34, height: 34)
                 }
                 .buttonStyle(.plain)
 
@@ -295,12 +295,12 @@ struct ChatDetailView: View {
                 } label: {
                     if viewModel.isSendingMessage {
                         ProgressView()
-                            .frame(width: 30, height: 30)
+                            .frame(width: 34, height: 34)
                     } else {
                         Image(systemName: "arrow.up")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.white)
-                            .frame(width: 30, height: 30)
+                            .frame(width: 34, height: 34)
                             .background(canSend ? ClaudeTheme.accent : Color.secondary.opacity(0.35))
                             .clipShape(Circle())
                     }
