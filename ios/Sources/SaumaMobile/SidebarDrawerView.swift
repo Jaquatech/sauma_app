@@ -2,8 +2,7 @@ import SwiftUI
 import SaumaCore
 
 /// Clean Claude-inspired sidebar drawer (flat, box-free typography):
-/// Machine switcher at top -> Agent selector -> single unified newest-first Projects list
-/// (tap any project to jump straight into its latest chat, with "Show more" when > 8 projects).
+/// Machine switcher at top -> Agent selector -> newest-first PROJECTS -> PROJECT CHATS.
 struct SidebarDrawerView: View {
     @Bindable var viewModel: AppViewModel
     let isCompactOverlay: Bool
@@ -16,6 +15,8 @@ struct SidebarDrawerView: View {
     let onClose: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
+    @State private var renameTarget: AGConversation?
+    @State private var renameText = ""
     @State private var handoffNotice: String?
     @State private var showAllProjects = false
 
@@ -30,6 +31,30 @@ struct SidebarDrawerView: View {
             return viewModel.conversations(forProject: proj, agentId: viewModel.selectedAgentId).contains {
                 $0.displayTitle.lowercased().contains(q) || $0.summaryPreview.lowercased().contains(q)
             }
+        }
+    }
+
+    private var activeSelectedProject: AGProject? {
+        if let pid = viewModel.selectedProjectId,
+           let match = viewModel.projectsForSelectedAgent.first(where: { $0.id == pid }) {
+            return match
+        }
+        return viewModel.sortedProjectsByRecentActivity.first
+    }
+
+    private var projectChats: [AGConversation] {
+        let q = viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let list: [AGConversation]
+        if let project = activeSelectedProject {
+            list = viewModel.conversations(forProject: project, agentId: viewModel.selectedAgentId)
+        } else {
+            list = viewModel.conversations.filter {
+                (viewModel.includeArchived || !$0.isArchived) && $0.agentId == viewModel.selectedAgentId
+            }
+        }
+        guard !q.isEmpty else { return list }
+        return list.filter {
+            $0.displayTitle.lowercased().contains(q) || $0.summaryPreview.lowercased().contains(q)
         }
     }
 
@@ -226,7 +251,7 @@ struct SidebarDrawerView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                TextField("Search projects…", text: $viewModel.searchQuery)
+                TextField("Search chats…", text: $viewModel.searchQuery)
                     .font(.subheadline)
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
@@ -253,53 +278,63 @@ struct SidebarDrawerView: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 8)
 
-            // Single unified newest-first Projects list (no "All Projects", no duplicate pinned/recent sections)
+            // Scrollable PROJECTS (newest up, no "All Projects") + unified PROJECT CHATS
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
-                    sectionHeader("PROJECTS")
-
+                VStack(alignment: .leading, spacing: 14) {
                     let isSearching = !viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     let visibleProjects = (showAllProjects || isSearching)
                         ? filteredProjects
                         : Array(filteredProjects.prefix(initialProjectLimit))
 
-                    if visibleProjects.isEmpty {
-                        Text("No projects found")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
-                    } else {
-                        ForEach(visibleProjects) { project in
-                            projectRow(project)
-                        }
-
-                        if !isSearching && filteredProjects.count > initialProjectLimit {
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.18)) {
-                                    showAllProjects.toggle()
-                                }
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: showAllProjects ? "chevron.up" : "ellipsis")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 16)
-                                    Text(
-                                        showAllProjects
-                                            ? "Show less"
-                                            : "More (\(filteredProjects.count - initialProjectLimit))…"
-                                    )
-                                    .font(.subheadline)
-                                    .foregroundStyle(.secondary)
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .padding(.horizontal, 6)
-                                .contentShape(Rectangle())
+                    if !visibleProjects.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            sectionHeader("PROJECTS")
+                            ForEach(visibleProjects) { project in
+                                projectRow(project)
                             }
-                            .buttonStyle(.plain)
+
+                            if !isSearching && filteredProjects.count > initialProjectLimit {
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.18)) {
+                                        showAllProjects.toggle()
+                                    }
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: showAllProjects ? "chevron.up" : "ellipsis")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .frame(width: 16)
+                                        Text(
+                                            showAllProjects
+                                                ? "Show less"
+                                                : "More (\(filteredProjects.count - initialProjectLimit))…"
+                                        )
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 8)
+                                    .padding(.horizontal, 6)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        sectionHeader("PROJECT CHATS")
+                        if projectChats.isEmpty {
+                            Text("No chats yet")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 6)
+                        } else {
+                            ForEach(projectChats) { conv in
+                                threadRow(conv)
+                            }
                         }
                     }
                 }
@@ -354,6 +389,19 @@ struct SidebarDrawerView: View {
             .padding(.vertical, 10)
         }
         .background(ClaudeTheme.sidebar(colorScheme))
+        .alert("Rename Chat", isPresented: Binding(
+            get: { renameTarget != nil },
+            set: { if !$0 { renameTarget = nil } }
+        )) {
+            TextField("Title", text: $renameText)
+            Button("Save") {
+                if let target = renameTarget {
+                    Task { await viewModel.renameConversation(target, newTitle: renameText) }
+                }
+                renameTarget = nil
+            }
+            Button("Cancel", role: .cancel) { renameTarget = nil }
+        }
     }
 
     private func sectionHeader(_ text: String) -> some View {
@@ -366,89 +414,95 @@ struct SidebarDrawerView: View {
     }
 
     private func projectRow(_ project: AGProject) -> some View {
-        let projectChats = viewModel.conversations(forProject: project, agentId: viewModel.selectedAgentId)
-        let latestChat = projectChats.first
-        let isActiveProject = projectChats.contains(where: { $0.id == viewModel.selectedConversationId })
-            || (viewModel.selectedConversationId == nil && viewModel.selectedProjectId == project.id)
+        let chats = viewModel.conversations(forProject: project, agentId: viewModel.selectedAgentId)
+        let isSelected = activeSelectedProject?.id == project.id
 
-        return HStack(spacing: 6) {
-            Button {
-                viewModel.selectProject(project.id)
-                if let latestChat {
-                    onSelectConversation(latestChat.id)
-                    if isCompactOverlay { onClose() }
-                } else {
-                    onSelectNewChat()
-                    if isCompactOverlay { onClose() }
+        return Button {
+            viewModel.selectProject(project.id)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "folder")
+                    .font(.caption)
+                    .foregroundStyle(isSelected ? ClaudeTheme.accent : .secondary)
+                    .frame(width: 16)
+                Text(project.name)
+                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer()
+                if !chats.isEmpty {
+                    Text("\(chats.count)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
                 }
-            } label: {
-                HStack(spacing: 8) {
-                    if latestChat?.isRunning == true {
-                        Circle()
-                            .fill(Color.green)
-                            .frame(width: 7, height: 7)
-                            .frame(width: 16)
-                    } else {
-                        Image(systemName: "folder")
-                            .font(.caption)
-                            .foregroundStyle(isActiveProject ? ClaudeTheme.accent : .secondary)
-                            .frame(width: 16)
-                    }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(isSelected ? ClaudeTheme.userBubble(colorScheme) : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
 
-                    Text(project.name)
-                        .font(.subheadline.weight(isActiveProject ? .semibold : .regular))
+    private func threadRow(_ conv: AGConversation) -> some View {
+        let isActive = viewModel.selectedConversationId == conv.id
+        return Button {
+            onSelectConversation(conv.id)
+            if isCompactOverlay { onClose() }
+        } label: {
+            HStack(spacing: 8) {
+                if conv.isRunning {
+                    Circle()
+                        .fill(Color.green)
+                        .frame(width: 7, height: 7)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(conv.displayTitle)
+                        .font(.subheadline.weight(isActive ? .semibold : .regular))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-
-                    Spacer(minLength: 4)
-
-                    if let latestChat {
-                        Text(latestChat.relativeTimeText)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
+                    Text(viewModel.agentDisplayName(for: conv.agentId))
+                        .font(.caption2)
+                        .foregroundStyle(ClaudeTheme.accent.opacity(0.9))
                 }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            // When a project has 2+ chats, a compact badge menu lets you pick an older session if needed
-            if projectChats.count > 1 {
-                Menu {
-                    ForEach(projectChats) { conv in
-                        Button {
-                            viewModel.selectProject(project.id)
-                            onSelectConversation(conv.id)
-                            if isCompactOverlay { onClose() }
-                        } label: {
-                            HStack {
-                                Text("\(conv.displayTitle) · \(conv.relativeTimeText)")
-                                if viewModel.selectedConversationId == conv.id {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 2) {
-                        Text("\(projectChats.count)")
-                            .font(.caption2.weight(.medium))
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 7, weight: .bold))
-                    }
+                Spacer()
+                Text(conv.relativeTimeText)
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(ClaudeTheme.surface(colorScheme))
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(isActive ? ClaudeTheme.userBubble(colorScheme) : Color.clear)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                Task { await viewModel.togglePin(conv) }
+            } label: {
+                Label(conv.isPinned ? "Unpin" : "Pin", systemImage: "pin")
+            }
+            Button {
+                renameTarget = conv
+                renameText = conv.displayTitle
+            } label: {
+                Label("Rename", systemImage: "pencil")
+            }
+            Button {
+                Task { await viewModel.toggleArchive(conv) }
+            } label: {
+                Label(conv.isArchived ? "Unarchive" : "Archive", systemImage: "archivebox")
+            }
+            Divider()
+            Button(role: .destructive) {
+                Task { await viewModel.deleteConversation(conv) }
+            } label: {
+                Label("Delete", systemImage: "trash")
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(isActiveProject ? ClaudeTheme.userBubble(colorScheme) : Color.clear)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .padding(.horizontal, 6)
     }
 }
