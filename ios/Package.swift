@@ -3,60 +3,62 @@
 import Foundation
 import PackageDescription
 
-let includeMacRunner = ProcessInfo.processInfo.environment["ANTIGRAVITY_MAC_RUNNER"] == "1"
+let includeMacRunner =
+    ProcessInfo.processInfo.environment["SILMU_MAC_RUNNER"] == "1" ||
+    ProcessInfo.processInfo.environment["ANTIGRAVITY_MAC_RUNNER"] == "1"
 
 var products: [Product] = [
     // An xtool project should contain exactly one library product,
     // representing the main iOS app.
     .library(
-        name: "AntigravityMobile",
-        targets: ["AntigravityMobile"]
+        name: "Silmu",
+        targets: ["SilmuMobile"]
     ),
 ]
 
 var targets: [Target] = [
     .target(
-        name: "AntigravityCore"
+        name: "SilmuCore"
     ),
     .target(
-        name: "AntigravityMobile",
-        dependencies: ["AntigravityCore"]
+        name: "SilmuMobile",
+        dependencies: ["SilmuCore"]
     ),
     .testTarget(
-        name: "AntigravityCoreTests",
-        dependencies: ["AntigravityCore"]
+        name: "SilmuCoreTests",
+        dependencies: ["SilmuCore"]
     ),
 ]
 
 if includeMacRunner {
     products.append(
         .executable(
-            name: "AntigravityDesktopPreview",
-            targets: ["AntigravityDesktopPreview"]
+            name: "SilmuDesktopPreview",
+            targets: ["SilmuDesktopPreview"]
         )
     )
     products.append(
         .executable(
-            name: "AntigravityCoreSelfTest",
-            targets: ["AntigravityCoreSelfTest"]
+            name: "SilmuCoreSelfTest",
+            targets: ["SilmuCoreSelfTest"]
         )
     )
     targets.append(
         .executableTarget(
-            name: "AntigravityDesktopPreview",
-            dependencies: ["AntigravityMobile"]
+            name: "SilmuDesktopPreview",
+            dependencies: ["SilmuMobile"]
         )
     )
     targets.append(
         .executableTarget(
-            name: "AntigravityCoreSelfTest",
-            dependencies: ["AntigravityCore"]
+            name: "SilmuCoreSelfTest",
+            dependencies: ["SilmuCore"]
         )
     )
 }
 
 let package = Package(
-    name: "AntigravityMobile",
+    name: "Silmu",
     platforms: [
         .iOS(.v17),
         .macOS(.v14),

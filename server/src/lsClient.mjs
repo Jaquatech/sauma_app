@@ -432,40 +432,57 @@ export class AntigravityLSClient {
   }
 
   listProjects({ includeSidecars = false } = {}) {
-    if (!fs.existsSync(this.projectsDir)) {
-      return [];
-    }
-    const files = fs
-      .readdirSync(this.projectsDir)
-      .filter((name) => name.endsWith(".json"));
-
     const projects = [];
-    for (const file of files) {
-      try {
-        const raw = JSON.parse(
-          fs.readFileSync(path.join(this.projectsDir, file), "utf8")
-        );
-        if (!raw || !raw.id) continue;
-        const isSidecar = Boolean(raw.sidecar);
-        if (isSidecar && !includeSidecars) continue;
+    if (fs.existsSync(this.projectsDir)) {
+      const files = fs
+        .readdirSync(this.projectsDir)
+        .filter((name) => name.endsWith(".json"));
 
-        const resources = Array.isArray(raw.projectResources?.resources)
-          ? raw.projectResources.resources
-          : [];
-        const folders = resources
-          .map((r) => decodeFolderUri(r?.gitFolder?.folderUri || r?.folderUri))
-          .filter(Boolean);
+      for (const file of files) {
+        try {
+          const raw = JSON.parse(
+            fs.readFileSync(path.join(this.projectsDir, file), "utf8")
+          );
+          if (!raw || !raw.id) continue;
+          const isSidecar = Boolean(raw.sidecar);
+          if (isSidecar && !includeSidecars) continue;
 
-        projects.push({
-          id: String(raw.id),
-          name: String(raw.name || raw.id),
-          folders,
-          isSidecar,
-          sidecarId: raw.sidecar?.sidecarId || null,
-        });
-      } catch {
-        // Ignore malformed project files
+          const resources = Array.isArray(raw.projectResources?.resources)
+            ? raw.projectResources.resources
+            : [];
+          const folders = resources
+            .map((r) => decodeFolderUri(r?.gitFolder?.folderUri || r?.folderUri))
+            .filter(Boolean);
+
+          projects.push({
+            id: String(raw.id),
+            name: String(raw.name || raw.id),
+            folders,
+            isSidecar,
+            sidecarId: raw.sidecar?.sidecarId || null,
+          });
+        } catch {
+          // Ignore malformed project files
+        }
       }
+    }
+
+    if (projects.length === 0) {
+      const rawWorkspaces = process.env.SILMU_WORKSPACES || "";
+      const candidates = rawWorkspaces
+        .split(path.delimiter)
+        .map((p) => p.trim())
+        .filter((p) => p && fs.existsSync(p));
+      const fallbackDirs = candidates.length > 0 ? candidates : [process.cwd()];
+      fallbackDirs.forEach((dir, idx) => {
+        projects.push({
+          id: `workspace-${idx}`,
+          name: path.basename(dir) || dir,
+          folders: [dir],
+          isSidecar: false,
+          sidecarId: null,
+        });
+      });
     }
 
     projects.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));

@@ -1,6 +1,6 @@
 {
-  "display_name": "Antigravity iPhone Bridge",
-  "description": "REST + SSE bridge enabling the native Antigravity iPhone app to browse projects, manage chats, stream responses, and upload attachments.",
+  "display_name": "Silmu Bridge",
+  "description": "Local HTTP/SSE + universal ACP companion bridge enabling the Silmu iPhone app (io.silmu.app) to connect to Antigravity, Claude Code, Codex, Gemini CLI, and OpenCode.",
   "command": "node",
   "args": ["${REPO_ROOT}\\server\\src\\index.mjs"],
   "restart_policy": "always"

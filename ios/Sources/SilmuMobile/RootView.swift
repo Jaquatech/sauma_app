@@ -1,0 +1,683 @@
+import SwiftUI
+import PhotosUI
+import UniformTypeIdentifiers
+import SilmuCore
+
+public struct RootView: View {
+    @Bindable var viewModel: AppViewModel
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var showSidebarDrawer = false
+    @State private var showConnectionSheet = false
+    @State private var showWorkspaceSheet = false
+    @State private var showSettingsSheet = false
+    @State private var showModelMenu = false
+    @State private var showFileImporter = false
+    @State private var showCamera = false
+    @State private var showVoiceRecorder = false
+    @State private var selectedPhotoItems: [PhotosPickerItem] = []
+
+    public init(viewModel: AppViewModel) {
+        self.viewModel = viewModel
+    }
+
+    private var preferredScheme: ColorScheme? {
+        switch viewModel.appearanceMode {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+
+    public var body: some View {
+        ZStack(alignment: .leading) {
+            // Main shell
+            Group {
+                if viewModel.isDesktopMode && viewModel.activeProfile != nil {
+                    HStack(spacing: 0) {
+                        SidebarDrawerView(
+                            viewModel: viewModel,
+                            isCompactOverlay: false,
+                            onSelectNewChat: { viewModel.openConversation(nil) },
+                            onSelectConversation: { id in viewModel.openConversation(id) },
+                            onOpenMachines: { showConnectionSheet = true },
+                            onOpenWorkspace: { showWorkspaceSheet = true },
+                            onOpenSettings: { showSettingsSheet = true },
+                            onClose: {}
+                        )
+                        .frame(width: 268)
+
+                        Divider()
+
+                        mainCanvas
+                            .frame(maxWidth: .infinity)
+
+                        if viewModel.selectedConversationId != nil {
+                            Divider()
+                            WorkspaceInspectorView(
+                                viewModel: viewModel,
+                                initialProjectId: viewModel.activeSnapshot?.conversation.projectId ?? viewModel.selectedProjectId
+                            )
+                            .frame(minWidth: 270, idealWidth: 320, maxWidth: 400)
+                        }
+                    }
+                } else {
+                    mainCanvas
+                }
+            }
+            .background(ClaudeTheme.canvas(colorScheme).ignoresSafeArea())
+
+            // Compact slide-out sidebar overlay
+            if !viewModel.isDesktopMode && showSidebarDrawer {
+                Color.black.opacity(0.32)
+                    .ignoresSafeArea()
+                    .onTapGesture {
+                        withAnimation(.easeOut(duration: 0.22)) {
+                            showSidebarDrawer = false
+                        }
+                    }
+                    .transition(.opacity)
+
+                SidebarDrawerView(
+                    viewModel: viewModel,
+                    isCompactOverlay: true,
+                    onSelectNewChat: { viewModel.openConversation(nil) },
+                    onSelectConversation: { id in viewModel.openConversation(id) },
+                    onOpenMachines: { showConnectionSheet = true },
+                    onOpenWorkspace: { showWorkspaceSheet = true },
+                    onOpenSettings: { showSettingsSheet = true },
+                    onClose: {
+                        withAnimation(.easeOut(duration: 0.22)) {
+                            showSidebarDrawer = false
+                        }
+                    }
+                )
+                .frame(width: 292)
+                .shadow(color: .black.opacity(0.18), radius: 18, x: 4, y: 0)
+                .transition(.move(edge: .leading))
+                .zIndex(2)
+            }
+
+            // Two-phase native animated dots splash
+            if viewModel.showSplashOverlay, let profile = viewModel.activeProfile {
+                SplashDotsView(
+                    machineName: profile.name,
+                    errorMessage: viewModel.isConnecting ? nil : viewModel.connectionError,
+                    onRetry: {
+                        Task { await viewModel.connectAndRefresh() }
+                    },
+                    onOpenMachines: {
+                        viewModel.dismissSplash()
+                        showConnectionSheet = true
+                    },
+                    onCopyLogs: {
+                        platformCopyToPasteboard(viewModel.exportableLogsText(serverDiagnostics: nil))
+                    },
+                    onContinueOffline: {
+                        viewModel.dismissSplash()
+                    }
+                )
+                .transition(.opacity)
+                .zIndex(3)
+            }
+        }
+        .preferredColorScheme(preferredScheme)
+        .sheet(isPresented: $showConnectionSheet) {
+            ConnectionSettingsSheet(viewModel: viewModel)
+        }
+        .sheet(isPresented: $showSettingsSheet) {
+            SettingsAndDiagnosticsSheet(viewModel: viewModel)
+        }
+        .sheet(isPresented: $showWorkspaceSheet) {
+            NavigationStack {
+                WorkspaceInspectorView(
+                    viewModel: viewModel,
+                    initialProjectId: viewModel.selectedProjectId
+                )
+                .navigationTitle("Workspace")
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { showWorkspaceSheet = false }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showModelMenu) {
+            TouchModelMenuSheet(
+                selectedModel: $viewModel.selectedModel,
+                selectedEffort: $viewModel.selectedEffort
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .sheet(isPresented: $showVoiceRecorder) {
+            VoiceNoteRecorderSheet { recorded in
+                viewModel.addPendingAttachment(
+                    filename: recorded.filename,
+                    mimeType: recorded.mimeType,
+                    data: recorded.data
+                )
+            }
+        }
+        #if os(iOS)
+        .sheet(isPresented: $showCamera) {
+            CameraPickerView { captured in
+                viewModel.addPendingAttachment(
+                    filename: captured.filename,
+                    mimeType: captured.mimeType,
+                    data: captured.data
+                )
+            }
+        }
+        #endif
+        .fileImporter(
+            isPresented: $showFileImporter,
+            allowedContentTypes: [.data, .content, .item],
+            allowsMultipleSelection: true
+        ) { result in
+            if case .success(let urls) = result {
+                for url in urls {
+                    let accessed = url.startAccessingSecurityScopedResource()
+                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
+                    if let data = try? Data(contentsOf: url) {
+                        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+                            ?? "application/octet-stream"
+                        viewModel.addPendingAttachment(
+                            filename: url.lastPathComponent,
+                            mimeType: mime,
+                            data: data
+                        )
+                    }
+                }
+            }
+        }
+        .onChange(of: selectedPhotoItems) { _, items in
+            Task { await loadPhotos(items) }
+        }
+        .onOpenURL { url in
+            viewModel.handleIncomingURL(url)
+        }
+        .task {
+            viewModel.onConversationTurnCompleted = { conv in
+                NotificationFeedbackManager.notifyTurnCompleted(conversation: conv)
+            }
+            NotificationFeedbackManager.requestPermissionIfNeeded()
+            if viewModel.activeProfile != nil {
+                await viewModel.connectAndRefresh()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var mainCanvas: some View {
+        VStack(spacing: 0) {
+            if !viewModel.isDesktopMode || viewModel.selectedConversationId == nil {
+                topBar
+            }
+
+            if viewModel.activeProfile == nil {
+                onboardingView
+            } else if let convId = viewModel.selectedConversationId {
+                NavigationStack {
+                    ChatDetailView(viewModel: viewModel, conversationId: convId)
+                }
+            } else {
+                inlineNewChatHome
+            }
+        }
+        .background(ClaudeTheme.canvas(colorScheme))
+    }
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            if !viewModel.isDesktopMode {
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                        showSidebarDrawer = true
+                    }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .padding(8)
+                }
+                .buttonStyle(.plain)
+            }
+
+            Spacer()
+
+            if viewModel.activeProfile != nil {
+                Button {
+                    showConnectionSheet = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(viewModel.serverStatus?.lsConnected == true ? Color.green : Color.orange)
+                            .frame(width: 7, height: 7)
+                        Text(topBarTitle)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(ClaudeTheme.userBubble(colorScheme).opacity(0.65))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text("Silmu")
+                    .font(.subheadline.weight(.semibold))
+            }
+
+            Spacer()
+
+            if viewModel.activeProfile != nil {
+                HStack(spacing: 4) {
+                    Button {
+                        viewModel.openConversation(nil)
+                    } label: {
+                        Image(systemName: "square.and.pencil")
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .padding(8)
+                    }
+                    .buttonStyle(.plain)
+                }
+            } else {
+                Button {
+                    showSettingsSheet = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                        .padding(8)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(ClaudeTheme.canvas(colorScheme))
+    }
+
+    private var topBarTitle: String {
+        if let convId = viewModel.selectedConversationId,
+           let conv = viewModel.conversations.first(where: { $0.id == convId }) {
+            return conv.displayTitle
+        }
+        if let pName = viewModel.projectName(for: viewModel.selectedProjectId) {
+            return pName
+        }
+        return viewModel.activeProfile?.name ?? "Silmu"
+    }
+
+    private var onboardingView: some View {
+        VStack(spacing: 22) {
+            Spacer()
+            ZStack {
+                Circle()
+                    .fill(ClaudeTheme.accent.opacity(0.14))
+                    .frame(width: 74, height: 74)
+                Image(systemName: "sparkles")
+                    .font(.system(size: 32, weight: .semibold))
+                    .foregroundStyle(ClaudeTheme.accent)
+            }
+            VStack(spacing: 8) {
+                Text("Welcome to Silmu")
+                    .font(.title2.bold())
+                Text("Control Antigravity, Claude Code, Codex, Gemini CLI, and OpenCode directly from your iPhone over LAN or Tailscale.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
+            VStack(spacing: 12) {
+                Button {
+                    showConnectionSheet = true
+                } label: {
+                    Label("Connect Computer (Scan QR)", systemImage: "qrcode.viewfinder")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 12)
+                        .background(ClaudeTheme.accent)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    viewModel.enterDemoMode()
+                } label: {
+                    Label("Try Demo Mode", systemImage: "play.circle")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 10)
+                        .background(ClaudeTheme.userBubble(colorScheme))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Calm Claude-inspired inline New Chat greeting canvas with floating chin composer.
+    private var inlineNewChatHome: some View {
+        VStack(spacing: 0) {
+            Spacer()
+
+            VStack(spacing: 16) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 30, weight: .semibold))
+                    .foregroundStyle(ClaudeTheme.accent)
+
+                Text(ClaudeTheme.timeGreeting)
+                    .font(.system(size: 30, weight: .regular, design: .serif))
+                    .foregroundStyle(.primary)
+
+                if viewModel.connectionError != nil && viewModel.serverStatus?.lsConnected != true {
+                    Button {
+                        Task { await viewModel.connectAndRefresh() }
+                    } label: {
+                        Label("Offline — tap to reconnect", systemImage: "arrow.clockwise")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color.orange.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if viewModel.isDemoMode {
+                    Button {
+                        viewModel.exitDemoMode()
+                    } label: {
+                        Label("Demo Mode — Exit", systemImage: "xmark.circle.fill")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(ClaudeTheme.accent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(ClaudeTheme.accent.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Project & Agent selector pills
+                HStack(spacing: 8) {
+                    Menu {
+                        ForEach(viewModel.agents) { agent in
+                            Button {
+                                viewModel.selectedAgentId = agent.id
+                            } label: {
+                                HStack {
+                                    Text(agent.name)
+                                    if viewModel.selectedAgentId == agent.id {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                        }
+                        if viewModel.agents.isEmpty {
+                            Button("Antigravity") { viewModel.selectedAgentId = "antigravity-desktop" }
+                            Button("Claude Code") { viewModel.selectedAgentId = "claude-code" }
+                            Button("Codex") { viewModel.selectedAgentId = "codex" }
+                            Button("Gemini CLI") { viewModel.selectedAgentId = "gemini-cli" }
+                            Button("OpenCode") { viewModel.selectedAgentId = "opencode" }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "cpu")
+                                .font(.caption)
+                            Text(viewModel.agentDisplayName(for: viewModel.selectedAgentId))
+                                .font(.caption.weight(.medium))
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(ClaudeTheme.userBubble(colorScheme))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+
+                    Menu {
+                        Button("Default / No Project") {
+                            viewModel.selectProject(nil)
+                        }
+                        ForEach(viewModel.projects) { project in
+                            Button(project.name) {
+                                viewModel.selectProject(project.id)
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "folder")
+                                .font(.caption)
+                            Text(viewModel.projectName(for: viewModel.selectedProjectId) ?? "All Projects")
+                                .font(.caption.weight(.medium))
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(ClaudeTheme.userBubble(colorScheme))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Quick starter prompts
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        starterChip("Summarize git changes")
+                        starterChip("Review plan & next steps")
+                        starterChip("Run the test suite")
+                    }
+                    .padding(.horizontal, 20)
+                }
+                .padding(.top, 4)
+            }
+
+            Spacer()
+
+            // Floating Chin Composer (creates a new conversation immediately on Send)
+            floatingHomeComposer
+                .padding(.horizontal, 14)
+                .padding(.bottom, 12)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func starterChip(_ prompt: String) -> some View {
+        Button {
+            viewModel.draftPrompt = prompt
+        } label: {
+            Text(prompt)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(ClaudeTheme.surface(colorScheme))
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(ClaudeTheme.hairline(colorScheme), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var floatingHomeComposer: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if !viewModel.pendingAttachments.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(viewModel.pendingAttachments) { item in
+                            HStack(spacing: 5) {
+                                Image(systemName: item.isImage ? "photo" : (item.isAudio ? "waveform" : "doc"))
+                                    .font(.caption2)
+                                Text(item.filename)
+                                    .font(.caption2)
+                                    .lineLimit(1)
+                                Button {
+                                    viewModel.removePendingAttachment(item.id)
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(ClaudeTheme.userBubble(colorScheme))
+                            .clipShape(Capsule())
+                        }
+                    }
+                }
+            }
+
+            TextField("How can I help you today?", text: $viewModel.draftPrompt, axis: .vertical)
+                .lineLimit(1...6)
+                .font(.body)
+
+            HStack(spacing: 8) {
+                Menu {
+                    PhotosPicker(
+                        selection: $selectedPhotoItems,
+                        maxSelectionCount: 8,
+                        matching: .any(of: [.images, .videos])
+                    ) {
+                        Label("Photo Library", systemImage: "photo.on.rectangle")
+                    }
+                    #if os(iOS)
+                    Button { showCamera = true } label: {
+                        Label("Take Photo", systemImage: "camera")
+                    }
+                    #endif
+                    Button { showVoiceRecorder = true } label: {
+                        Label("Voice Note (16 kHz)", systemImage: "mic")
+                    }
+                    Button { showFileImporter = true } label: {
+                        Label("Attach File", systemImage: "paperclip")
+                    }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 30, height: 30)
+                        .background(ClaudeTheme.userBubble(colorScheme))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button { showModelMenu = true } label: {
+                    HStack(spacing: 4) {
+                        Text(viewModel.selectedModel.shortName)
+                            .font(.caption.weight(.medium))
+                        if viewModel.selectedEffort != .auto {
+                            Text("· \(viewModel.selectedEffort.displayName)")
+                                .font(.caption2)
+                        }
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 8, weight: .bold))
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(ClaudeTheme.userBubble(colorScheme).opacity(0.7))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+
+                Spacer()
+
+                Button { showVoiceRecorder = true } label: {
+                    Image(systemName: "mic")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    Task { await startChatFromHome() }
+                } label: {
+                    if viewModel.isSendingMessage {
+                        ProgressView()
+                            .frame(width: 30, height: 30)
+                    } else {
+                        Image(systemName: "arrow.up")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 30, height: 30)
+                            .background(canStartHomeChat ? ClaudeTheme.accent : Color.secondary.opacity(0.35))
+                            .clipShape(Circle())
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(!canStartHomeChat || viewModel.isSendingMessage)
+            }
+        }
+        .padding(14)
+        .background(ClaudeTheme.surface(colorScheme))
+        .clipShape(RoundedRectangle(cornerRadius: 22))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22)
+                .stroke(ClaudeTheme.hairline(colorScheme), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(colorScheme == .dark ? 0.25 : 0.06), radius: 12, x: 0, y: 4)
+    }
+
+    private var canStartHomeChat: Bool {
+        !viewModel.draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !viewModel.pendingAttachments.isEmpty
+    }
+
+    private func startChatFromHome() async {
+        let prompt = viewModel.draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pending = viewModel.pendingAttachments
+        guard !prompt.isEmpty || !pending.isEmpty else { return }
+
+        viewModel.isSendingMessage = true
+        defer { viewModel.isSendingMessage = false }
+
+        do {
+            let conv = try await viewModel.createNewChat(
+                projectId: viewModel.selectedProjectId,
+                title: nil,
+                model: viewModel.selectedModel,
+                prompt: prompt,
+                attachments: pending
+            )
+            viewModel.draftPrompt = ""
+            viewModel.pendingAttachments = []
+            viewModel.openConversation(conv.id)
+        } catch {
+            viewModel.actionError = error.localizedDescription
+        }
+    }
+
+    private func loadPhotos(_ items: [PhotosPickerItem]) async {
+        for item in items {
+            if let data = try? await item.loadTransferable(type: Data.self) {
+                let isVideo = item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) })
+                let ext = isVideo ? "mp4" : "jpg"
+                let mime = isVideo ? "video/mp4" : "image/jpeg"
+                let filename = "media-\(UUID().uuidString.prefix(8)).\(ext)"
+                viewModel.addPendingAttachment(filename: filename, mimeType: mime, data: data)
+            }
+        }
+        selectedPhotoItems = []
+    }
+}

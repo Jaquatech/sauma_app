@@ -1,4 +1,4 @@
 version: 1
-bundleID: com.antigravity.mobile
+bundleID: io.silmu.app
 infoPath: Info.plist
 iconPath: Resources/AppIcon.png

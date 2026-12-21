@@ -2,6 +2,10 @@ import http from "node:http";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import { getLanAddresses } from "./config.mjs";
+import { PairingManager } from "./pairing.mjs";
+import { renderQrTerminal } from "./qr.mjs";
+import { SilmuSyncDB } from "./syncDb.mjs";
+import { AcpManager, detectAgents } from "./acpAdapter.mjs";
 import { LogRingBuffer, CommandHistory, getSystemTelemetry } from "./diagnostics.mjs";
 import {
   resolveProjectFolder,
@@ -102,16 +106,41 @@ function writeSseEvent(res, eventName, data) {
   res.write(`event: ${eventName}\ndata: ${JSON.stringify(data)}\n\n`);
 }
 
+function tagLsConversation(conv) {
+  if (!conv) return conv;
+  return {
+    ...conv,
+    metadata: {
+      ...(conv.metadata || {}),
+      agentId: conv.metadata?.agentId || "antigravity-desktop",
+    },
+  };
+}
+
+function sortConversationsByUpdated(list) {
+  return list.sort((a, b) => {
+    const ta = a?.state?.updateTime || a?.metadata?.createTime || "";
+    const tb = b?.state?.updateTime || b?.metadata?.createTime || "";
+    return tb.localeCompare(ta);
+  });
+}
+
 export function createBridgeServer({
   config,
   lsClient,
   attachmentStore,
   brainRoot,
+  pairingManager = new PairingManager(config),
+  syncDb = new SilmuSyncDB(config.syncDbPath || ":memory:"),
+  customAgents = [],
+  acpManager = null,
   logBuffer = new LogRingBuffer(),
   commandHistory = new CommandHistory(),
 }) {
+  const resolvedAcpManager =
+    acpManager || new AcpManager({ syncDb, customAgents, logBuffer });
   const startedAt = Date.now();
-  logBuffer.push("INFO", `Bridge server initialized for ${config.machineName}`);
+  logBuffer.push("INFO", `Silmu Bridge initialized for ${config.machineName}`);
 
   const server = http.createServer(async (req, res) => {
     setCorsHeaders(res);
@@ -133,10 +162,28 @@ export function createBridgeServer({
       if (req.method === "GET" && pathname === "/api/ping") {
         sendJson(res, 200, {
           ok: true,
-          service: "antigravity-iphone-bridge",
+          service: "silmu-bridge",
+          version: "1.2.0",
           machineName: config.machineName,
+          serverFingerprint: config.serverFingerprint,
           requiresAuth: true,
         });
+        return;
+      }
+
+      // Unauthenticated short-lived QR pairing code exchange
+      if (req.method === "POST" && pathname === "/api/pair/exchange") {
+        const body = await readJsonBody(req);
+        const result = pairingManager.exchange({
+          code: body.code,
+          expectedFp: body.expectedFp || body.fp,
+          deviceName: body.deviceName,
+        });
+        logBuffer.push(
+          "INFO",
+          `Paired device${result.deviceName ? ` '${result.deviceName}'` : ""} via QR code`
+        );
+        sendJson(res, 200, result);
         return;
       }
 
@@ -173,8 +220,17 @@ export function createBridgeServer({
           lsVersion,
           lsError,
           projectCount: projects.length,
+          syncEngine: syncDb.engine,
+          serverFingerprint: config.serverFingerprint,
           serverTime: new Date().toISOString(),
         });
+        return;
+      }
+
+      // GET /api/agents
+      if (req.method === "GET" && pathname === "/api/agents") {
+        const detected = await detectAgents({ lsClient, customAgents });
+        sendJson(res, 200, detected);
         return;
       }
 
@@ -186,25 +242,34 @@ export function createBridgeServer({
           ...info,
           url: `http://${info.address}:${port}`,
         }));
+        const primaryHost = lanUrls[0]?.address || "127.0.0.1";
         const primaryUrl = lanUrls[0]?.url || `http://localhost:${port}`;
-        const pairingUri = `antigravity://pair?url=${encodeURIComponent(
-          primaryUrl
-        )}&token=${encodeURIComponent(config.authToken)}&name=${encodeURIComponent(
-          config.machineName
-        )}`;
+        const activeCode = pairingManager.getActiveCode();
+        const pairingUri = pairingManager.buildPairingUri({ host: primaryHost, port });
+        const directPairingUri = pairingManager.buildDirectPairingUri({ url: primaryUrl });
         sendJson(res, 200, {
           machineName: config.machineName,
           port,
           lanUrls,
           authToken: config.authToken,
+          serverFingerprint: config.serverFingerprint,
+          pairingCode: activeCode.code,
+          pairingExpiresAt: activeCode.expiresAt,
           pairingUri,
+          directPairingUri,
+          qrTerminal: renderQrTerminal(pairingUri),
         });
         return;
       }
 
       // GET /api/instances
       if (req.method === "GET" && pathname === "/api/instances") {
-        const instances = await lsClient.listInstances();
+        let instances = [];
+        try {
+          instances = await lsClient.listInstances();
+        } catch {
+          instances = [];
+        }
         sendJson(res, 200, { instances });
         return;
       }
@@ -221,16 +286,21 @@ export function createBridgeServer({
         return;
       }
 
-      // GET /api/host-settings (portable non-secret snapshot to copy locally onto the phone)
+      // GET /api/host-settings
       if (req.method === "GET" && pathname === "/api/host-settings") {
-        const instances = await lsClient.listInstances();
+        let instances = [];
+        try {
+          instances = await lsClient.listInstances();
+        } catch {
+          instances = [];
+        }
         const activeInstance = instances.find((i) => i.isActive) || instances[0] || null;
         const projects = lsClient.listProjects({ includeSidecars: false });
         sendJson(res, 200, {
           machineName: config.machineName,
           platform: process.platform,
-          bridgeVersion: "1.1.0",
-          githubRepo: config.githubRepo || "",
+          bridgeVersion: "1.2.0",
+          serverFingerprint: config.serverFingerprint,
           activeInstance,
           instances,
           projects,
@@ -323,24 +393,39 @@ export function createBridgeServer({
           timeoutMs: body.timeoutMs,
           commandHistory,
         });
-        logBuffer.push("INFO", `exec [${projExecMatch[1]}] exit=${result.exitCode} (${result.durationMs}ms): ${result.command}`);
+        logBuffer.push(
+          "INFO",
+          `exec [${projExecMatch[1]}] exit=${result.exitCode} (${result.durationMs}ms): ${result.command}`
+        );
         sendJson(res, 200, result);
         return;
       }
 
-      // GET /api/conversations
+      // GET /api/conversations (unified ACP + Antigravity Desktop)
       if (req.method === "GET" && pathname === "/api/conversations") {
         const projectId = url.searchParams.get("projectId") || undefined;
         const pageToken = url.searchParams.get("pageToken") || undefined;
         const pageSize = Number(url.searchParams.get("pageSize") || 50);
         const includeArchived = url.searchParams.get("includeArchived") === "true";
-        const result = await lsClient.listConversations({
-          projectId,
-          pageToken,
-          pageSize,
-          includeArchived,
-        });
-        sendJson(res, 200, result);
+
+        const acpConversations = syncDb.listSessions({ projectId, includeArchived });
+        let lsConversations = [];
+        let nextPageToken = null;
+        try {
+          const result = await lsClient.listConversations({
+            projectId,
+            pageToken,
+            pageSize,
+            includeArchived,
+          });
+          lsConversations = result.conversations.map(tagLsConversation);
+          nextPageToken = result.nextPageToken;
+        } catch {
+          // Antigravity Desktop App may be closed; still return ACP conversations cleanly.
+        }
+
+        const merged = sortConversationsByUpdated([...acpConversations, ...lsConversations]);
+        sendJson(res, 200, { conversations: merged, nextPageToken });
         return;
       }
 
@@ -352,10 +437,42 @@ export function createBridgeServer({
           body.prompt || "",
           attachmentMetas
         );
-        const conversation = await lsClient.createConversation({
-          projectId: body.projectId || undefined,
-          title: body.title || undefined,
-          model: body.model || undefined,
+
+        let requestedAgentId = body.agentId ? String(body.agentId) : "";
+        if (!requestedAgentId) {
+          const detected = await detectAgents({ lsClient, customAgents });
+          requestedAgentId = detected.defaultAgentId;
+        }
+
+        if (requestedAgentId === "antigravity-desktop") {
+          const conversation = tagLsConversation(
+            await lsClient.createConversation({
+              projectId: body.projectId || undefined,
+              title: body.title || undefined,
+              model: body.model || undefined,
+              promptText,
+            })
+          );
+          sendJson(res, 201, { conversation });
+          return;
+        }
+
+        // Resolve project folder for ACP cwd
+        let cwd = process.cwd();
+        if (body.projectId) {
+          const projects = lsClient.listProjects({ includeSidecars: false });
+          const proj = projects.find((p) => p.id === body.projectId);
+          if (proj?.folders?.[0] && fs.existsSync(proj.folders[0])) {
+            cwd = proj.folders[0];
+          }
+        }
+
+        const conversation = await resolvedAcpManager.createSession({
+          agentId: requestedAgentId,
+          projectId: body.projectId || null,
+          cwd,
+          title: body.title || "",
+          model: body.model || null,
           promptText,
         });
         sendJson(res, 201, { conversation });
@@ -453,7 +570,27 @@ export function createBridgeServer({
         return;
       }
 
-      // GET /api/conversations/:id/stream (SSE)
+      // GET /api/conversations/:id/events?afterSeq=<n>
+      const eventsMatch = pathname.match(/^\/api\/conversations\/([A-Za-z0-9_-]+)\/events$/);
+      if (req.method === "GET" && eventsMatch) {
+        const convId = eventsMatch[1];
+        const afterSeq = Number(url.searchParams.get("afterSeq") || 0);
+        const limit = Number(url.searchParams.get("limit") || 500);
+        if (!AcpManager.isAcpSessionId(convId) && syncDb.getLatestSeq(convId) === 0) {
+          try {
+            const conversation = tagLsConversation(await lsClient.getConversation(convId));
+            const messages = parseTranscript(convId, brainRoot);
+            syncDb.syncTranscriptSnapshot(convId, conversation, messages);
+          } catch {
+            // Leave existing sync events empty if LS is offline
+          }
+        }
+        const delta = syncDb.getEventsAfter(convId, afterSeq, limit);
+        sendJson(res, 200, delta);
+        return;
+      }
+
+      // GET /api/conversations/:id/stream (SSE with monotonic seq)
       const streamMatch = pathname.match(/^\/api\/conversations\/([A-Za-z0-9_-]+)\/stream$/);
       if (req.method === "GET" && streamMatch) {
         const convId = streamMatch[1];
@@ -470,6 +607,42 @@ export function createBridgeServer({
         let lastStateCheck = 0;
         let cachedConversation = null;
 
+        const isAcp = AcpManager.isAcpSessionId(convId);
+
+        if (isAcp) {
+          const sendAcpSnapshot = () => {
+            if (closed) return;
+            const conversation = syncDb.getSession(convId);
+            if (!conversation) {
+              writeSseEvent(res, "error", { error: "ACP session not found" });
+              return;
+            }
+            const messages = syncDb.getMessages(convId);
+            const seq = syncDb.getLatestSeq(convId);
+            writeSseEvent(res, "snapshot", {
+              conversation,
+              messages,
+              artifacts: [],
+              seq,
+            });
+          };
+          sendAcpSnapshot();
+
+          const onSessionEvent = () => {
+            sendAcpSnapshot();
+          };
+          syncDb.events.on(`session:${convId}`, onSessionEvent);
+          const heartbeatTimer = setInterval(() => {
+            if (!closed) res.write(": heartbeat\n\n");
+          }, 15000);
+          req.on("close", () => {
+            closed = true;
+            syncDb.events.off(`session:${convId}`, onSessionEvent);
+            clearInterval(heartbeatTimer);
+          });
+          return;
+        }
+
         const sendSnapshotIfChanged = async (force = false) => {
           if (closed) return;
           const fp = getTranscriptFingerprint(convId, brainRoot);
@@ -479,7 +652,7 @@ export function createBridgeServer({
 
           if (needConvCheck) {
             try {
-              cachedConversation = await lsClient.getConversation(convId);
+              cachedConversation = tagLsConversation(await lsClient.getConversation(convId));
               lastStateCheck = now;
             } catch (err) {
               if (force) {
@@ -506,10 +679,12 @@ export function createBridgeServer({
           if (force || key !== lastKey) {
             lastKey = key;
             lastFingerprint = fp;
+            const seq = syncDb.syncTranscriptSnapshot(convId, cachedConversation, messages);
             writeSseEvent(res, "snapshot", {
               conversation: cachedConversation,
               messages,
               artifacts,
+              seq,
             });
           }
         };
@@ -545,6 +720,15 @@ export function createBridgeServer({
           sendJson(res, 400, { error: "Prompt or attachment is required" });
           return;
         }
+        if (AcpManager.isAcpSessionId(convId)) {
+          await resolvedAcpManager.sendMessage({
+            conversationId: convId,
+            promptText,
+            model: body.model || undefined,
+          });
+          sendJson(res, 200, { ok: true });
+          return;
+        }
         await lsClient.sendMessage({
           conversationId: convId,
           promptText,
@@ -559,24 +743,54 @@ export function createBridgeServer({
       const convMatch = pathname.match(/^\/api\/conversations\/([A-Za-z0-9_-]+)$/);
       if (convMatch) {
         const convId = convMatch[1];
+        const isAcp = AcpManager.isAcpSessionId(convId);
+
         if (req.method === "GET") {
-          const conversation = await lsClient.getConversation(convId);
+          if (isAcp) {
+            const conversation = syncDb.getSession(convId);
+            if (!conversation) {
+              sendJson(res, 404, { error: "Conversation not found" });
+              return;
+            }
+            const messages = syncDb.getMessages(convId);
+            const seq = syncDb.getLatestSeq(convId);
+            sendJson(res, 200, { conversation, messages, artifacts: [], seq });
+            return;
+          }
+          const conversation = tagLsConversation(await lsClient.getConversation(convId));
           const messages = parseTranscript(convId, brainRoot);
           const artifacts = listArtifacts(convId, brainRoot);
-          sendJson(res, 200, { conversation, messages, artifacts });
+          const seq = syncDb.syncTranscriptSnapshot(convId, conversation, messages);
+          sendJson(res, 200, { conversation, messages, artifacts, seq });
           return;
         }
+
         if (req.method === "PATCH") {
           const body = await readJsonBody(req);
           const annotations = {};
           for (const key of ["title", "pinned", "starred", "archived", "tags", "conversationGroupId"]) {
             if (body[key] !== undefined) annotations[key] = body[key];
           }
-          const conversation = await lsClient.updateConversation(convId, annotations);
+          if (isAcp) {
+            const conversation = syncDb.updateSessionAnnotations(convId, annotations);
+            if (!conversation) {
+              sendJson(res, 404, { error: "Conversation not found" });
+              return;
+            }
+            sendJson(res, 200, { conversation });
+            return;
+          }
+          const conversation = tagLsConversation(await lsClient.updateConversation(convId, annotations));
           sendJson(res, 200, { conversation });
           return;
         }
+
         if (req.method === "DELETE") {
+          if (isAcp) {
+            resolvedAcpManager.deleteSession(convId);
+            sendJson(res, 200, { ok: true });
+            return;
+          }
           await lsClient.deleteConversation(convId);
           sendJson(res, 200, { ok: true });
           return;
@@ -586,10 +800,14 @@ export function createBridgeServer({
       sendJson(res, 404, { error: `Not found: ${req.method} ${pathname}` });
     } catch (err) {
       const status = Number(err?.statusCode) || 500;
-      logBuffer.push(status >= 500 ? "ERROR" : "WARN", `${req.method} ${pathname} -> ${status}: ${err?.message || "Internal server error"}`);
+      logBuffer.push(
+        status >= 500 ? "ERROR" : "WARN",
+        `${req.method} ${pathname} -> ${status}: ${err?.message || "Internal server error"}`
+      );
       sendJson(res, status, { error: err?.message || "Internal server error" });
     }
   });
 
+  server.silmu = { syncDb, acpManager: resolvedAcpManager, pairingManager };
   return server;
 }

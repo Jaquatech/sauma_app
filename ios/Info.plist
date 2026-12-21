@@ -3,21 +3,21 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDisplayName</key>
-    <string>Antigravity</string>
+    <string>Silmu</string>
     <key>CFBundleName</key>
-    <string>AntigravityMobile</string>
+    <string>Silmu</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1.1</string>
+    <string>1.2.0</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>CFBundleURLTypes</key>
     <array>
         <dict>
             <key>CFBundleURLName</key>
-            <string>com.antigravity.mobile.url</string>
+            <string>io.silmu.app.url</string>
             <key>CFBundleURLSchemes</key>
             <array>
-                <string>antigravity</string>
+                <string>silmu</string>
             </array>
         </dict>
     </array>
@@ -36,17 +36,15 @@
         <string>UIInterfaceOrientationLandscapeRight</string>
     </array>
     <key>NSCameraUsageDescription</key>
-    <string>Take photos to attach directly to your Antigravity agent prompts.</string>
+    <string>Scan terminal QR codes to pair your computer, or take photos to attach to your coding sessions.</string>
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>Select photos and screenshots to attach to your Antigravity agent prompts.</string>
+    <string>Select photos and screenshots to attach to your coding agent prompts.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Record voice notes to attach directly to your Antigravity agent prompts.</string>
+    <string>Record voice notes to attach to your coding agent prompts.</string>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Connect to your Antigravity companion bridge on your local network or Tailscale.</string>
+    <string>Connect directly to Silmu Bridge running on your computer over LAN or Tailscale.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
-        <key>NSAllowsArbitraryLoads</key>
-        <true/>
         <key>NSAllowsLocalNetworking</key>
         <true/>
     </dict>

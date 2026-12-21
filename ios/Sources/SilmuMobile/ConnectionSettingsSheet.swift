@@ -1,0 +1,229 @@
+import SwiftUI
+import SilmuCore
+
+struct ConnectionSettingsSheet: View {
+    @Bindable var viewModel: AppViewModel
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var name = ""
+    @State private var baseURL = ""
+    @State private var authToken = ""
+    @State private var testStatusText: String?
+    @State private var testErrorText: String?
+    @State private var isTesting = false
+    @State private var showQRScanner = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if !viewModel.profiles.isEmpty {
+                    Section("Saved Computers") {
+                        ForEach(viewModel.profiles) { profile in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(profile.name)
+                                        .font(.headline)
+                                    Text(profile.baseURL)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if viewModel.activeProfile?.id == profile.id && !viewModel.isDemoMode {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                viewModel.activateProfile(profile)
+                                dismiss()
+                            }
+                        }
+                        .onDelete { offsets in
+                            for index in offsets {
+                                viewModel.removeProfile(viewModel.profiles[index])
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    Button {
+                        showQRScanner = true
+                    } label: {
+                        Label("Scan Terminal QR Code", systemImage: "qrcode.viewfinder")
+                            .fontWeight(.semibold)
+                    }
+
+                    Button {
+                        pastePairingFromClipboard()
+                    } label: {
+                        Label("Paste Pairing Link from Clipboard", systemImage: "doc.on.clipboard")
+                    }
+
+                    Button {
+                        viewModel.enterDemoMode()
+                        dismiss()
+                    } label: {
+                        Label("Try Interactive Demo Mode", systemImage: "play.circle")
+                    }
+                } header: {
+                    Text("Quick Pair")
+                } footer: {
+                    Text("Run 'npx -y silmu-bridge' on your Mac, Windows, or Linux machine and scan the printed QR code.")
+                }
+
+                Section {
+                    TextField("Computer Name (e.g. Studio Mac)", text: $name)
+                    TextField("Host URL (Tailscale / HTTPS / LAN)", text: $baseURL)
+                        #if os(iOS)
+                        .keyboardType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        #endif
+                    SecureField("Bridge Auth Token", text: $authToken)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        #endif
+                } header: {
+                    Text("Manual Connection")
+                } footer: {
+                    Text("Away from home or office, use your Tailscale IP (http://100.x.y.z:8787) or Cloudflare Tunnel HTTPS URL.")
+                }
+
+                if let testStatusText {
+                    Section {
+                        Label(testStatusText, systemImage: "checkmark.seal.fill")
+                            .foregroundStyle(.green)
+                            .font(.subheadline)
+                    }
+                }
+
+                if let testErrorText {
+                    Section {
+                        Label(testErrorText, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                            .font(.subheadline)
+                    }
+                }
+
+                Section {
+                    Button {
+                        Task { await verifyAndSave() }
+                    } label: {
+                        HStack {
+                            if isTesting {
+                                ProgressView()
+                                    .padding(.trailing, 6)
+                            }
+                            Text(isTesting ? "Testing Connection…" : "Test & Save Computer")
+                                .fontWeight(.semibold)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .disabled(isTesting || baseURL.trimmingCharacters(in: .whitespaces).isEmpty || authToken.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .navigationTitle("Computers")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                }
+            }
+            .sheet(isPresented: $showQRScanner) {
+                QRScannerSheet { scanned in
+                    Task { await handleScannedURI(scanned) }
+                }
+            }
+            .onAppear {
+                if let active = viewModel.activeProfile, !viewModel.isDemoMode, baseURL.isEmpty {
+                    name = active.name
+                    baseURL = active.baseURL
+                    authToken = active.authToken
+                }
+            }
+        }
+    }
+
+    private func pastePairingFromClipboard() {
+        guard let pasted = platformPasteboardString() else {
+            testErrorText = "Clipboard is empty."
+            testStatusText = nil
+            return
+        }
+        if let ticket = PairingParser.parseTicket(pasted) {
+            Task { await exchangeTicket(ticket) }
+            return
+        }
+        if let parsed = PairingParser.parse(pasted) {
+            name = parsed.name
+            baseURL = parsed.baseURL
+            authToken = parsed.authToken
+            testStatusText = "Loaded pairing config for \(parsed.name)."
+            testErrorText = nil
+            return
+        }
+        testErrorText = "Clipboard does not contain a valid silmu://pair link or pairing JSON."
+        testStatusText = nil
+    }
+
+    private func handleScannedURI(_ uri: String) async {
+        if let ticket = PairingParser.parseTicket(uri) {
+            await exchangeTicket(ticket)
+        } else if let profile = PairingParser.parse(uri) {
+            viewModel.addOrUpdateProfile(profile, activate: true)
+            dismiss()
+        } else {
+            testErrorText = "Unrecognized QR pairing code."
+        }
+    }
+
+    private func exchangeTicket(_ ticket: QRPairingTicket) async {
+        isTesting = true
+        testErrorText = nil
+        testStatusText = "Exchanging pairing code with \(ticket.name)…"
+        defer { isTesting = false }
+        do {
+            let profile = try await viewModel.pairWithQRTicket(ticket)
+            testStatusText = "Paired with \(profile.name)!"
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            dismiss()
+        } catch {
+            testStatusText = nil
+            testErrorText = error.localizedDescription
+        }
+    }
+
+    private func verifyAndSave() async {
+        isTesting = true
+        testErrorText = nil
+        testStatusText = nil
+        defer { isTesting = false }
+
+        let normalized = MachineProfile.normalizeBaseURL(baseURL)
+        do {
+            let status = try await viewModel.testConnection(baseURL: normalized, authToken: authToken)
+            let resolvedName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                ? status.machineName
+                : name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let profile = MachineProfile(
+                name: resolvedName,
+                baseURL: normalized,
+                authToken: authToken,
+                serverFingerprint: status.serverFingerprint,
+                lastConnectedAt: Date()
+            )
+            viewModel.addOrUpdateProfile(profile, activate: true)
+            let lsText = status.lsConnected ? "LS v\(status.lsVersion ?? "?")" : "ACP ready"
+            testStatusText = "Connected to \(status.machineName) (\(lsText), \(status.projectCount) projects)."
+            try? await Task.sleep(nanoseconds: 450_000_000)
+            dismiss()
+        } catch {
+            testErrorText = error.localizedDescription
+        }
+    }
+}
