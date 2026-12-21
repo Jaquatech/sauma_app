@@ -16,9 +16,9 @@
         {
           "version": "1.1.0",
           "date": "2026-12-21",
-          "localizedDescription": "Claude-inspired clean editorial UI, slide-out sidebar, Remote Control instance switcher & handoff links, GitHub Releases update checker (SideStore/AltStore), local settings vault backup, and one-tap device wipe.",
+          "localizedDescription": "Automated GitHub release v1.1.0",
           "downloadURL": "https://github.com/Jaquatech/antigravity-iphone/releases/download/v1.1.0/AntigravityMobile.ipa",
-          "size": 0,
+          "size": 5097010,
           "minOSVersion": "17.0"
         }
       ],
