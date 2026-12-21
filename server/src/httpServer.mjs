@@ -166,11 +166,55 @@ export function createBridgeServer({
         : null,
     });
   const resolvedGrokbotStore = grokbotStore || new GrokbotStore({ logBuffer });
-  const listAllProjects = async ({ includeSidecars = false } = {}) => [
-    ...lsClient.listProjects({ includeSidecars }),
-    ...resolvedClaudeStore.listProjects(),
-    ...(await resolvedGrokbotStore.listProjects()),
-  ];
+  const buildCliAgentWorkspaceProjects = async (baseProjects) => {
+    const detected = await detectAgents({ lsClient: null, customAgents });
+    const genericCliAgents = detected.agents.filter(
+      (a) =>
+        a.installed &&
+        a.protocolType === "acp" &&
+        a.id !== "claude-code" &&
+        a.id !== "antigravity-desktop"
+    );
+    if (genericCliAgents.length === 0) return [];
+    const seenFolders = new Set();
+    const realWorkspaces = [];
+    for (const p of baseProjects) {
+      const folder = p.folders?.[0];
+      if (!folder) continue;
+      const key = folder.replace(/[\\/]+$/, "").toLowerCase();
+      if (seenFolders.has(key)) continue;
+      seenFolders.add(key);
+      realWorkspaces.push({ name: p.name, folder });
+    }
+    const extra = [];
+    for (const agent of genericCliAgents) {
+      for (const ws of realWorkspaces) {
+        const slug = ws.folder
+          .replace(/[\\/]+$/, "")
+          .replace(/[^A-Za-z0-9]/g, "-")
+          .replace(/^-+|-+$/g, "");
+        extra.push({
+          id: `acp_proj_${agent.id}_${slug}`,
+          name: ws.name,
+          folders: [ws.folder],
+          agentId: agent.id,
+          isSidecar: false,
+          sidecarId: null,
+        });
+      }
+    }
+    return extra;
+  };
+  const listAllProjects = async ({ includeSidecars = false } = {}) => {
+    const lsProjects = lsClient.listProjects({ includeSidecars });
+    const claudeProjects = resolvedClaudeStore.listProjects();
+    const grokProjects = await resolvedGrokbotStore.listProjects();
+    const cliProjects = await buildCliAgentWorkspaceProjects([
+      ...lsProjects,
+      ...claudeProjects,
+    ]);
+    return [...lsProjects, ...claudeProjects, ...grokProjects, ...cliProjects];
+  };
   const startedAt = Date.now();
   logBuffer.push("INFO", `Sauma Bridge initialized for ${config.machineName}`);
 
@@ -495,7 +539,7 @@ export function createBridgeServer({
           lsClient,
           projFilesMatch[1],
           folderIndex,
-          resolvedClaudeStore.listProjects()
+          await listAllProjects({ includeSidecars: false })
         );
         sendJson(res, 200, listProjectFiles(rootReal, relPath));
         return;
@@ -510,7 +554,7 @@ export function createBridgeServer({
           lsClient,
           projFileMatch[1],
           folderIndex,
-          resolvedClaudeStore.listProjects()
+          await listAllProjects({ includeSidecars: false })
         );
         sendJson(res, 200, readProjectFile(rootReal, relPath));
         return;
@@ -524,7 +568,7 @@ export function createBridgeServer({
           lsClient,
           projDiffMatch[1],
           folderIndex,
-          resolvedClaudeStore.listProjects()
+          await listAllProjects({ includeSidecars: false })
         );
         const diff = await getProjectGitDiff(rootReal);
         sendJson(res, 200, diff);
@@ -540,7 +584,7 @@ export function createBridgeServer({
           lsClient,
           projExecMatch[1],
           folderIndex,
-          resolvedClaudeStore.listProjects()
+          await listAllProjects({ includeSidecars: false })
         );
         const result = await execProjectCommand({
           rootRealPath: rootReal,

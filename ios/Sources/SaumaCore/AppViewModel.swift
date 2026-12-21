@@ -294,6 +294,7 @@ public final class AppViewModel {
         var seenFolders = Set<String>()
         var deduped: [AGProject] = []
         for proj in projects {
+            guard !proj.folders.isEmpty else { continue }
             let key = (proj.folders.first ?? proj.name).lowercased()
             if seenFolders.insert(key).inserted {
                 deduped.append(proj)

@@ -12,7 +12,7 @@ import { SaumaSyncDB } from "../src/syncDb.mjs";
 import { AcpManager } from "../src/acpAdapter.mjs";
 import { parseTranscriptText } from "../src/transcriptParser.mjs";
 import { ClaudeStore, cleanClaudeUserText, parseClaudeTranscriptText } from "../src/claudeStore.mjs";
-import { GrokbotStore } from "../src/grokbotStore.mjs";
+import { GrokbotStore, encodeBase32Key } from "../src/grokbotStore.mjs";
 import { redactSensitive } from "../src/diagnostics.mjs";
 import { createBridgeServer } from "../src/httpServer.mjs";
 
@@ -304,6 +304,80 @@ test("GrokbotStore lists bots, reads messages, and sends replies with file attac
   });
   assert.equal(sentCalls.length, 1);
   assert.deepEqual(sentCalls[0], ["send", "bot-alpha", "Run tests next"]);
+
+  // Also verify passive disk persistence reader when CDP port 9333 is closed
+  const tmpGrokDir = fs.mkdtempSync(path.join(os.tmpdir(), "sauma-grokbot-disk-"));
+  try {
+    const acctPrefix = "sand.client.slice.account.grok%7Cuser_test";
+    const rosterKey = encodeBase32Key(`${acctPrefix}.roster.last-roster`);
+    const repKey = encodeBase32Key(`${acctPrefix}.transcript.replicas.bot-lynx`);
+    fs.writeFileSync(
+      path.join(tmpGrokDir, `${rosterKey}.blob`),
+      JSON.stringify({
+        schemaVersion: 4,
+        value: {
+          rows: [
+            {
+              id: "bot-lynx",
+              name: "Lynx Ops",
+              isGroup: false,
+              isHiddenFromSidebar: false,
+              isRemovedFromSidebar: false,
+              lastActivityAt: 1796930514455,
+              lastEntry: { kind: "text", text: "EXIT 0: deploy dry-run passed" },
+            },
+            {
+              id: "bot-hidden",
+              name: "Hidden Bot",
+              isGroup: false,
+              isHiddenFromSidebar: true,
+            },
+          ],
+        },
+      }),
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(tmpGrokDir, `${repKey}.blob`),
+      JSON.stringify({
+        schemaVersion: 1,
+        value: {
+          entries: [
+            {
+              kind: "message",
+              id: "t0u",
+              role: "user",
+              content: "Run deploy dry-run",
+              timestampMs: 1796930500000,
+            },
+            {
+              kind: "send-message",
+              id: "t0s",
+              message: { type: "text", content: "EXIT 0: deploy dry-run passed" },
+              timestampMs: 1796930514455,
+            },
+          ],
+        },
+      }),
+      "utf8"
+    );
+
+    const diskStore = new GrokbotStore({
+      cdpCheck: async () => false,
+      persistenceDir: tmpGrokDir,
+    });
+    const diskProjs = await diskStore.listProjects();
+    assert.equal(diskProjs.length, 1);
+    assert.equal(diskProjs[0].name, "Lynx Ops");
+
+    const diskDetail = await diskStore.getConversationDetail("grokbot_bot-lynx");
+    assert.ok(diskDetail);
+    assert.equal(diskDetail.messages.length, 2);
+    assert.equal(diskDetail.messages[0].role, "user");
+    assert.equal(diskDetail.messages[1].text, "EXIT 0: deploy dry-run passed");
+  } finally {
+    fs.rmSync(tmpGrokDir, { recursive: true, force: true });
+  }
 });
 
 test("redactSensitive masks bearer tokens, query tokens, and JSON secrets", () => {
