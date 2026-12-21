@@ -24,10 +24,10 @@ targets:
       - path: Assets.xcassets
     dependencies:
       - target: SaumaCore
-    info:
-      path: XcodeInfo.plist
     settings:
       base:
+        INFOPLIST_FILE: XcodeInfo.plist
+        GENERATE_INFOPLIST_FILE: NO
         PRODUCT_BUNDLE_IDENTIFIER: si.sauma.app
         MARKETING_VERSION: "1.2.0"
         CURRENT_PROJECT_VERSION: "4"
