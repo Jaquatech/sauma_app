@@ -635,22 +635,15 @@ public struct RootView: View {
                                 }
                             }
                         }
-                        Divider()
-                        Button {
-                            viewModel.selectProject(nil)
-                        } label: {
-                            HStack {
-                                Text("All Projects")
-                                if viewModel.selectedProjectId == nil {
-                                    Image(systemName: "checkmark")
-                                }
-                            }
-                        }
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "folder")
                                 .font(.caption)
-                            Text(viewModel.projectName(for: viewModel.selectedProjectId) ?? "All Projects")
+                            Text(
+                                viewModel.projectName(for: viewModel.selectedProjectId)
+                                    ?? viewModel.sortedProjectsByRecentActivity.first?.name
+                                    ?? "Select Project"
+                            )
                                 .font(.subheadline.weight(.medium))
                                 .lineLimit(1)
                             Image(systemName: "chevron.down")
