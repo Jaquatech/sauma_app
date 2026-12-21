@@ -85,11 +85,16 @@ private struct QRCameraPreviewRepresentable: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: QRScannerViewController, context: Context) {}
 }
 
-private final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+private final class CaptureSessionBox: @unchecked Sendable {
+    let session = AVCaptureSession()
+}
+
+private final class QRScannerViewController: UIViewController, @preconcurrency AVCaptureMetadataOutputObjectsDelegate {
     var onScanned: ((String) -> Void)?
     var onError: ((String) -> Void)?
 
-    private let session = AVCaptureSession()
+    private let sessionBox = CaptureSessionBox()
+    private var session: AVCaptureSession { sessionBox.session }
     private var previewLayer: AVCaptureVideoPreviewLayer?
     private var didFinish = false
 
@@ -151,8 +156,9 @@ private final class QRScannerViewController: UIViewController, AVCaptureMetadata
         view.layer.addSublayer(preview)
         self.previewLayer = preview
 
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            self?.session.startRunning()
+        let box = self.sessionBox
+        DispatchQueue.global(qos: .userInitiated).async {
+            box.session.startRunning()
         }
     }
 
