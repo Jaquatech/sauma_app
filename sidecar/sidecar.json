@@ -1,0 +1,7 @@
+{
+  "display_name": "Antigravity iPhone Bridge",
+  "description": "REST + SSE bridge enabling the native Antigravity iPhone app to browse projects, manage chats, stream responses, and upload attachments.",
+  "command": "node",
+  "args": ["${REPO_ROOT}\\server\\src\\index.mjs"],
+  "restart_policy": "always"
+}

@@ -1,0 +1,625 @@
+import Foundation
+
+public struct MachineProfile: Codable, Sendable, Identifiable, Equatable {
+    public var id: UUID
+    public var name: String
+    public var baseURL: String
+    public var authToken: String
+    public var lastConnectedAt: Date?
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        baseURL: String,
+        authToken: String,
+        lastConnectedAt: Date? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.baseURL = Self.normalizeBaseURL(baseURL)
+        self.authToken = authToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.lastConnectedAt = lastConnectedAt
+    }
+
+    public static func normalizeBaseURL(_ raw: String) -> String {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasSuffix("/") {
+            trimmed.removeLast()
+        }
+        if !trimmed.isEmpty && !trimmed.contains("://") {
+            trimmed = "http://" + trimmed
+        }
+        return trimmed
+    }
+
+    public var displayHost: String {
+        URL(string: baseURL)?.host ?? baseURL
+    }
+}
+
+public struct ServerPing: Codable, Sendable, Equatable {
+    public let ok: Bool
+    public let service: String
+    public let machineName: String
+    public let requiresAuth: Bool
+}
+
+public struct ServerStatus: Codable, Sendable, Equatable {
+    public let ok: Bool
+    public let machineName: String
+    public let platform: String
+    public let lsConnected: Bool
+    public let lsAddress: String?
+    public let lsVersion: String?
+    public let lsError: String?
+    public let projectCount: Int
+    public let serverTime: String?
+}
+
+public struct AGProject: Codable, Sendable, Identifiable, Equatable, Hashable {
+    public let id: String
+    public let name: String
+    public let folders: [String]
+    public let isSidecar: Bool?
+    public let sidecarId: String?
+
+    public init(
+        id: String,
+        name: String,
+        folders: [String] = [],
+        isSidecar: Bool? = false,
+        sidecarId: String? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.folders = folders
+        self.isSidecar = isSidecar
+        self.sidecarId = sidecarId
+    }
+}
+
+public struct AGConversationMetadata: Codable, Sendable, Equatable {
+    public let createTime: String?
+    public let projectId: String?
+    public let environmentId: String?
+    public let parentConversationId: String?
+    public let rootConversationId: String?
+    public let tags: [String]?
+
+    public init(
+        createTime: String? = nil,
+        projectId: String? = nil,
+        environmentId: String? = nil,
+        parentConversationId: String? = nil,
+        rootConversationId: String? = nil,
+        tags: [String]? = nil
+    ) {
+        self.createTime = createTime
+        self.projectId = projectId
+        self.environmentId = environmentId
+        self.parentConversationId = parentConversationId
+        self.rootConversationId = rootConversationId
+        self.tags = tags
+    }
+}
+
+public struct AGConversationAnnotations: Codable, Sendable, Equatable {
+    public let title: String?
+    public let tags: [String]?
+    public let archived: Bool?
+    public let pinned: Bool?
+    public let starred: Bool?
+    public let conversationGroupId: String?
+
+    public init(
+        title: String? = nil,
+        tags: [String]? = nil,
+        archived: Bool? = nil,
+        pinned: Bool? = nil,
+        starred: Bool? = nil,
+        conversationGroupId: String? = nil
+    ) {
+        self.title = title
+        self.tags = tags
+        self.archived = archived
+        self.pinned = pinned
+        self.starred = starred
+        self.conversationGroupId = conversationGroupId
+    }
+}
+
+public struct AGConversationState: Codable, Sendable, Equatable {
+    public let summary: String?
+    public let runState: String?
+    public let updateTime: String?
+
+    public init(summary: String? = nil, runState: String? = nil, updateTime: String? = nil) {
+        self.summary = summary
+        self.runState = runState
+        self.updateTime = updateTime
+    }
+}
+
+public struct AGConversation: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let metadata: AGConversationMetadata?
+    public let annotations: AGConversationAnnotations?
+    public let state: AGConversationState?
+
+    public init(
+        id: String,
+        metadata: AGConversationMetadata? = nil,
+        annotations: AGConversationAnnotations? = nil,
+        state: AGConversationState? = nil
+    ) {
+        self.id = id
+        self.metadata = metadata
+        self.annotations = annotations
+        self.state = state
+    }
+
+    public var displayTitle: String {
+        if let title = annotations?.title?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !title.isEmpty {
+            return title
+        }
+        if let summary = state?.summary?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !summary.isEmpty {
+            return summary.count > 64 ? String(summary.prefix(61)) + "…" : summary
+        }
+        return "Untitled Chat"
+    }
+
+    public var summaryPreview: String {
+        let s = state?.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return s
+    }
+
+    public var projectId: String? {
+        guard let pid = metadata?.projectId, !pid.isEmpty else { return nil }
+        return pid
+    }
+
+    public var isRunning: Bool {
+        state?.runState == "RUN_STATE_RUNNING"
+    }
+
+    public var isPinned: Bool {
+        annotations?.pinned == true
+    }
+
+    public var isStarred: Bool {
+        annotations?.starred == true
+    }
+
+    public var isArchived: Bool {
+        annotations?.archived == true
+    }
+
+    public var updatedDate: Date? {
+        Self.parseISO8601(state?.updateTime) ?? Self.parseISO8601(metadata?.createTime)
+    }
+
+    public var relativeTimeText: String {
+        guard let date = updatedDate else { return "" }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter.localizedString(for: date, relativeTo: Date())
+    }
+
+    private static func parseISO8601(_ value: String?) -> Date? {
+        guard let value, !value.isEmpty else { return nil }
+        let frac = ISO8601DateFormatter()
+        frac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = frac.date(from: value) { return d }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: value)
+    }
+}
+
+public struct AGAttachment: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let filename: String
+    public let mimeType: String
+    public let sizeBytes: Int
+    public let createdAt: String?
+    public let conversationId: String?
+
+    public init(
+        id: String,
+        filename: String,
+        mimeType: String,
+        sizeBytes: Int,
+        createdAt: String? = nil,
+        conversationId: String? = nil
+    ) {
+        self.id = id
+        self.filename = filename
+        self.mimeType = mimeType
+        self.sizeBytes = sizeBytes
+        self.createdAt = createdAt
+        self.conversationId = conversationId
+    }
+
+    public var isImage: Bool {
+        mimeType.lowercased().hasPrefix("image/")
+    }
+
+    public var isAudio: Bool {
+        mimeType.lowercased().hasPrefix("audio/")
+    }
+
+    public var formattedSize: String {
+        ByteCountFormatter.string(fromByteCount: Int64(sizeBytes), countStyle: .file)
+    }
+}
+
+public struct AGToolCall: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let name: String
+    public let summary: String
+
+    public init(id: String, name: String, summary: String) {
+        self.id = id
+        self.name = name
+        self.summary = summary
+    }
+}
+
+public struct AGMessage: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let stepIndex: Int
+    public let role: String
+    public let text: String
+    public let attachments: [AGAttachment]
+    public let thinking: String?
+    public let toolCalls: [AGToolCall]
+    public let model: String?
+    public let createdAt: String?
+    public let isComplete: Bool?
+
+    public var isUser: Bool { role == "user" }
+}
+
+public struct AGArtifact: Codable, Sendable, Identifiable, Equatable {
+    public var id: String { name }
+    public let name: String
+    public let sizeBytes: Int
+    public let updatedAt: String
+    public let mimeType: String
+
+    public var isImage: Bool { mimeType.lowercased().hasPrefix("image/") }
+    public var isMarkdown: Bool {
+        let lower = name.lowercased()
+        return lower.hasSuffix(".md") || mimeType.lowercased().contains("markdown")
+    }
+}
+
+public struct ConversationSnapshot: Codable, Sendable, Equatable {
+    public let conversation: AGConversation
+    public let messages: [AGMessage]
+    public let artifacts: [AGArtifact]
+}
+
+public struct PendingAttachment: Identifiable, Sendable, Equatable {
+    public let id: UUID
+    public let filename: String
+    public let mimeType: String
+    public let data: Data
+
+    public init(id: UUID = UUID(), filename: String, mimeType: String, data: Data) {
+        self.id = id
+        self.filename = filename
+        self.mimeType = mimeType
+        self.data = data
+    }
+
+    public var isImage: Bool { mimeType.lowercased().hasPrefix("image/") }
+    public var isAudio: Bool { mimeType.lowercased().hasPrefix("audio/") }
+    public var formattedSize: String {
+        ByteCountFormatter.string(fromByteCount: Int64(data.count), countStyle: .file)
+    }
+}
+
+public enum AGModelOption: String, CaseIterable, Identifiable, Sendable {
+    case defaultModel = "default"
+    case carbon = "gemini-4-carbon"
+    case neon = "gemini-4-neon"
+    case hydrogen = "gemini-4-hydrogen"
+    case orchestrator = "orchestrator"
+    case pro = "pro"
+    case flash = "flash"
+    case flashLite = "flash_lite"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .defaultModel: return "Default"
+        case .carbon: return "Gemini 4 Carbon"
+        case .neon: return "Gemini 4 Neon"
+        case .hydrogen: return "Gemini 4 Hydrogen"
+        case .orchestrator: return "Orchestrator"
+        case .pro: return "Pro"
+        case .flash: return "Flash"
+        case .flashLite: return "Flash Lite"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .defaultModel: return "Default"
+        case .carbon: return "Carbon"
+        case .neon: return "Neon"
+        case .hydrogen: return "Hydrogen"
+        case .orchestrator: return "Orchestrator"
+        case .pro: return "Pro"
+        case .flash: return "Flash"
+        case .flashLite: return "Lite"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .defaultModel: return "Use host machine default"
+        case .carbon: return "Frontier Gemini reasoning"
+        case .neon: return "Flagship reasoning model"
+        case .hydrogen: return "Fast general-purpose Gemini"
+        case .orchestrator: return "Planner + fast executor pair"
+        case .pro: return "Pro tier alias"
+        case .flash: return "Flash tier alias (fast)"
+        case .flashLite: return "Ultra-fast lightweight tier"
+        }
+    }
+}
+
+public enum AGReasoningEffort: String, CaseIterable, Identifiable, Sendable, Codable {
+    case auto = "auto"
+    case low = "low"
+    case medium = "medium"
+    case high = "high"
+    case xhigh = "xhigh"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .auto: return "Auto"
+        case .low: return "Low"
+        case .medium: return "Medium"
+        case .high: return "High"
+        case .xhigh: return "Extra"
+        }
+    }
+}
+
+public enum AGAppearanceMode: String, CaseIterable, Identifiable, Sendable, Codable {
+    case system = "system"
+    case light = "light"
+    case dark = "dark"
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .system: return "System"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+}
+
+public struct AGWorkspaceEntry: Codable, Sendable, Identifiable, Equatable {
+    public var id: String { relativePath }
+    public let name: String
+    public let relativePath: String
+    public let isDirectory: Bool
+    public let sizeBytes: Int
+    public let updatedAt: String
+    public let ext: String
+
+    public var formattedSize: String {
+        isDirectory ? "Folder" : ByteCountFormatter.string(fromByteCount: Int64(sizeBytes), countStyle: .file)
+    }
+}
+
+public struct AGWorkspaceDirectoryResponse: Codable, Sendable, Equatable {
+    public let rootPath: String
+    public let currentPath: String
+    public let entries: [AGWorkspaceEntry]
+}
+
+public struct AGWorkspaceFilePreview: Codable, Sendable, Equatable {
+    public let name: String
+    public let relativePath: String
+    public let sizeBytes: Int
+    public let isBinary: Bool
+    public let truncated: Bool
+    public let content: String
+}
+
+public struct AGGitDiffFileStat: Codable, Sendable, Identifiable, Equatable {
+    public var id: String { path }
+    public let status: String
+    public let path: String
+    public let added: Int
+    public let removed: Int
+}
+
+public struct AGGitDiffResponse: Codable, Sendable, Equatable {
+    public let isGitRepo: Bool
+    public let branch: String?
+    public let files: [AGGitDiffFileStat]
+    public let rawDiff: String
+    public let totalAdded: Int
+    public let totalRemoved: Int
+}
+
+public struct AGCommandExecutionResult: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let projectId: String
+    public let cwd: String
+    public let command: String
+    public let exitCode: Int
+    public let stdout: String
+    public let stderr: String
+    public let durationMs: Int
+    public let createdAt: String
+}
+
+public struct AGDiagnosticLogEntry: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let timestamp: String
+    public let level: String
+    public let message: String
+
+    public init(id: String = UUID().uuidString, timestamp: String = ISO8601DateFormatter().string(from: Date()), level: String, message: String) {
+        self.id = id
+        self.timestamp = timestamp
+        self.level = level
+        self.message = message
+    }
+}
+
+public struct AGSystemTelemetry: Codable, Sendable, Equatable {
+    public let machineName: String
+    public let hostname: String
+    public let platform: String
+    public let arch: String
+    public let osRelease: String
+    public let cpuModel: String
+    public let cpuCores: Int
+    public let totalMemBytes: Int64
+    public let freeMemBytes: Int64
+    public let systemUptimeSeconds: Int
+    public let bridgeUptimeSeconds: Int
+    public let nodeVersion: String
+    public let lsConnected: Bool
+    public let lsAddress: String?
+    public let lsVersion: String?
+    public let lsPid: Int?
+    public let projectCount: Int
+
+    public var usedMemoryFraction: Double {
+        guard totalMemBytes > 0 else { return 0 }
+        return Double(totalMemBytes - freeMemBytes) / Double(totalMemBytes)
+    }
+
+    public var formattedMemorySummary: String {
+        let used = ByteCountFormatter.string(fromByteCount: totalMemBytes - freeMemBytes, countStyle: .memory)
+        let total = ByteCountFormatter.string(fromByteCount: totalMemBytes, countStyle: .memory)
+        return "\(used) / \(total)"
+    }
+}
+
+public enum AppVersion {
+    public static let current = "1.1.0"
+}
+
+public struct AGLSInstance: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let address: String
+    public let httpPort: Int?
+    public let lsVersion: String?
+    public let pid: Int?
+    public let source: String?
+    public let isActive: Bool
+}
+
+public struct AGHostSettingsSnapshot: Codable, Sendable, Equatable {
+    public let machineName: String
+    public let platform: String
+    public let bridgeVersion: String
+    public let githubRepo: String?
+    public let activeInstance: AGLSInstance?
+    public let instances: [AGLSInstance]
+    public let projects: [AGProject]
+    public let supportedModels: [String]
+    public let syncedAt: String
+
+    public init(
+        machineName: String,
+        platform: String,
+        bridgeVersion: String,
+        githubRepo: String?,
+        activeInstance: AGLSInstance?,
+        instances: [AGLSInstance],
+        projects: [AGProject],
+        supportedModels: [String],
+        syncedAt: String
+    ) {
+        self.machineName = machineName
+        self.platform = platform
+        self.bridgeVersion = bridgeVersion
+        self.githubRepo = githubRepo
+        self.activeInstance = activeInstance
+        self.instances = instances
+        self.projects = projects
+        self.supportedModels = supportedModels
+        self.syncedAt = syncedAt
+    }
+}
+
+public struct LocalSettingsBackup: Codable, Sendable, Equatable {
+    public let exportedAt: String
+    public let appVersion: String
+    public let appearanceMode: AGAppearanceMode
+    public let useSerifResponses: Bool
+    public let isDesktopMode: Bool
+    public let notificationsEnabled: Bool
+    public let selectedModel: String
+    public let selectedEffort: AGReasoningEffort
+    public let githubRepo: String
+    public let autoCheckUpdates: Bool
+    public let profiles: [MachineProfile]
+    public let activeProfileId: UUID?
+    public let cachedHostSettings: AGHostSettingsSnapshot?
+
+    public init(
+        exportedAt: String,
+        appVersion: String,
+        appearanceMode: AGAppearanceMode,
+        useSerifResponses: Bool,
+        isDesktopMode: Bool,
+        notificationsEnabled: Bool,
+        selectedModel: String,
+        selectedEffort: AGReasoningEffort,
+        githubRepo: String,
+        autoCheckUpdates: Bool,
+        profiles: [MachineProfile],
+        activeProfileId: UUID?,
+        cachedHostSettings: AGHostSettingsSnapshot?
+    ) {
+        self.exportedAt = exportedAt
+        self.appVersion = appVersion
+        self.appearanceMode = appearanceMode
+        self.useSerifResponses = useSerifResponses
+        self.isDesktopMode = isDesktopMode
+        self.notificationsEnabled = notificationsEnabled
+        self.selectedModel = selectedModel
+        self.selectedEffort = selectedEffort
+        self.githubRepo = githubRepo
+        self.autoCheckUpdates = autoCheckUpdates
+        self.profiles = profiles
+        self.activeProfileId = activeProfileId
+        self.cachedHostSettings = cachedHostSettings
+    }
+}
+
+public struct LocalStorageSummary: Sendable, Equatable {
+    public let savedMachinesCount: Int
+    public let cachedProjectsCount: Int
+    public let vaultSizeBytes: Int64
+    public let lastSyncedAt: String?
+
+    public var formattedVaultSize: String {
+        ByteCountFormatter.string(fromByteCount: vaultSizeBytes, countStyle: .file)
+    }
+}
+
+public struct AGDiagnosticsResponse: Codable, Sendable, Equatable {
+    public let system: AGSystemTelemetry
+    public let logs: [AGDiagnosticLogEntry]
+    public let commands: [AGCommandExecutionResult]
+}

@@ -1,0 +1,9 @@
+data/
+.build/
+node_modules/
+*.ipa
+*.app
+*.dmg
+*.tar.gz
+.DS_Store
+releases/

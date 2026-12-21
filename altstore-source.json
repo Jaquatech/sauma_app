@@ -1,0 +1,37 @@
+{
+  "name": "Antigravity iOS",
+  "identifier": "com.antigravity.mobile.source",
+  "subtitle": "Native SwiftUI iPhone companion for Google Antigravity",
+  "description": "Direct GitHub Releases feed for wireless installs and automatic updates via SideStore or AltStore.",
+  "website": "https://github.com/Jaquatech/antigravity-iphone",
+  "apps": [
+    {
+      "name": "Antigravity",
+      "bundleIdentifier": "com.antigravity.mobile",
+      "developerName": "Jaquatech",
+      "subtitle": "Connect to your Antigravity PC from anywhere",
+      "localizedDescription": "Native SwiftUI iPhone client for Google Antigravity with clean sidebar, Remote Control instance switching, project filtering, live SSE streaming, attachments, voice notes, workspace IDE inspector, and local settings sync/wipe.",
+      "tintColor": "D97757",
+      "versions": [
+        {
+          "version": "1.1.0",
+          "date": "2026-12-21",
+          "localizedDescription": "Claude-inspired clean editorial UI, slide-out sidebar, Remote Control instance switcher & handoff links, GitHub Releases update checker (SideStore/AltStore), local settings vault backup, and one-tap device wipe.",
+          "downloadURL": "https://github.com/Jaquatech/antigravity-iphone/releases/download/v1.1.0/AntigravityMobile.ipa",
+          "size": 0,
+          "minOSVersion": "17.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSCameraUsageDescription": "Take photos to attach directly to your Antigravity agent prompts.",
+          "NSPhotoLibraryUsageDescription": "Select photos and screenshots to attach to your Antigravity agent prompts.",
+          "NSMicrophoneUsageDescription": "Record voice notes to attach directly to your Antigravity agent prompts.",
+          "NSLocalNetworkUsageDescription": "Connect to your Antigravity companion bridge on your local network or Tailscale."
+        }
+      }
+    }
+  ],
+  "news": []
+}
