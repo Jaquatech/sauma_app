@@ -410,25 +410,52 @@ export class AntigravityLSClient {
   async sendMessage({ conversationId, promptText, model, title } = {}) {
     const conn = await this.discover();
     const exePath = this.resolveAgentApiExe();
-    const args = ["agentapi", "send-message", "--as-user"];
-    if (model && model !== "default") {
-      args.push(`--model=${model}`);
-    }
-    if (title) {
-      args.push(`--title=${title}`);
-    }
-    args.push(conversationId, String(promptText));
+    const env = {
+      ...process.env,
+      ANTIGRAVITY_LS_ADDRESS: conn.address,
+      ANTIGRAVITY_CSRF_TOKEN: conn.csrfToken,
+    };
+    const isSidecar = Boolean(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR);
 
-    await runExecFile(exePath, args, {
-      env: {
-        ...process.env,
-        ANTIGRAVITY_LS_ADDRESS: conn.address,
-        ANTIGRAVITY_CSRF_TOKEN: conn.csrfToken,
-      },
+    if (isSidecar) {
+      const asUserArgs = ["agentapi", "send-message", "--as-user"];
+      if (model && model !== "default") {
+        asUserArgs.push(`--model=${model}`);
+      }
+      if (title) {
+        asUserArgs.push(`--title=${title}`);
+      }
+      asUserArgs.push(conversationId, String(promptText));
+      try {
+        await runExecFile(exePath, asUserArgs, {
+          env,
+          timeout: 30000,
+          windowsHide: true,
+        });
+        return { ok: true, mode: "as-user" };
+      } catch (err) {
+        if (!/only be used by a sidecar/i.test(err?.message || "")) {
+          throw err;
+        }
+      }
+    }
+
+    const wrappedPrompt = `User reply from Sauma iOS:\n[SAUMA_USER_MESSAGE_START]\n${String(
+      promptText
+    )}\n[SAUMA_USER_MESSAGE_END]`;
+    const fallbackArgs = [
+      "agentapi",
+      "send-message",
+      `--title=${title || "Sauma iOS"}`,
+      conversationId,
+      wrappedPrompt,
+    ];
+    await runExecFile(exePath, fallbackArgs, {
+      env,
       timeout: 30000,
       windowsHide: true,
     });
-    return { ok: true };
+    return { ok: true, mode: "agent-message" };
   }
 
   listProjects({ includeSidecars = false } = {}) {

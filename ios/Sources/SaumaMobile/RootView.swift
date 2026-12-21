@@ -13,9 +13,12 @@ public struct RootView: View {
     @State private var showSettingsSheet = false
     @State private var showModelMenu = false
     @State private var showFileImporter = false
+    @State private var showPhotosPicker = false
     @State private var showCamera = false
     @State private var showVoiceRecorder = false
     @State private var selectedPhotoItems: [PhotosPickerItem] = []
+    @State private var showRenameAlert = false
+    @State private var renameText = ""
 
     public init(viewModel: AppViewModel) {
         self.viewModel = viewModel
@@ -172,16 +175,24 @@ public struct RootView: View {
             }
         }
         #endif
+        .photosPicker(
+            isPresented: $showPhotosPicker,
+            selection: $selectedPhotoItems,
+            maxSelectionCount: 8,
+            matching: .any(of: [.images, .videos])
+        )
         .fileImporter(
             isPresented: $showFileImporter,
             allowedContentTypes: [.data, .content, .item],
             allowsMultipleSelection: true
         ) { result in
-            if case .success(let urls) = result {
+            switch result {
+            case .success(let urls):
                 for url in urls {
                     let accessed = url.startAccessingSecurityScopedResource()
                     defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                    if let data = try? Data(contentsOf: url) {
+                    do {
+                        let data = try Data(contentsOf: url)
                         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
                             ?? "application/octet-stream"
                         viewModel.addPendingAttachment(
@@ -189,11 +200,25 @@ public struct RootView: View {
                             mimeType: mime,
                             data: data
                         )
+                    } catch {
+                        viewModel.actionError = "Could not read \(url.lastPathComponent): \(error.localizedDescription)"
                     }
                 }
+            case .failure(let error):
+                viewModel.actionError = "File picker failed: \(error.localizedDescription)"
             }
         }
+        .alert("Rename Chat", isPresented: $showRenameAlert) {
+            TextField("Title", text: $renameText)
+            Button("Save") {
+                if let conv = activeConversation {
+                    Task { await viewModel.renameConversation(conv, newTitle: renameText) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
         .onChange(of: selectedPhotoItems) { _, items in
+            guard !items.isEmpty else { return }
             Task { await loadPhotos(items) }
         }
         .onOpenURL { url in
@@ -220,9 +245,15 @@ public struct RootView: View {
             if viewModel.activeProfile == nil {
                 onboardingView
             } else if let convId = viewModel.selectedConversationId {
-                NavigationStack {
-                    ChatDetailView(viewModel: viewModel, conversationId: convId)
-                }
+                ChatDetailView(
+                    viewModel: viewModel,
+                    conversationId: convId,
+                    onRequestAttachment: { triggerAttachmentPicker($0) },
+                    onOpenModelMenu: {
+                        dismissKeyboard()
+                        showModelMenu = true
+                    }
+                )
             } else {
                 inlineNewChatHome
             }
@@ -275,7 +306,40 @@ public struct RootView: View {
             Spacer()
 
             if viewModel.activeProfile != nil {
-                HStack(spacing: 4) {
+                HStack(spacing: 2) {
+                    if let conv = activeConversation {
+                        Menu {
+                            Button {
+                                Task { await viewModel.togglePin(conv) }
+                            } label: {
+                                Label(conv.isPinned ? "Unpin" : "Pin Chat", systemImage: conv.isPinned ? "pin.slash" : "pin")
+                            }
+                            Button {
+                                renameText = conv.displayTitle
+                                showRenameAlert = true
+                            } label: {
+                                Label("Rename", systemImage: "pencil")
+                            }
+                            Button {
+                                Task { await viewModel.toggleArchive(conv) }
+                            } label: {
+                                Label(conv.isArchived ? "Unarchive" : "Archive", systemImage: "archivebox")
+                            }
+                            Divider()
+                            Button {
+                                viewModel.openConversation(conv.id)
+                            } label: {
+                                Label("Reload", systemImage: "arrow.clockwise")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .font(.body)
+                                .foregroundStyle(.primary)
+                                .padding(8)
+                        }
+                        .buttonStyle(.plain)
+                    }
+
                     Button {
                         viewModel.openConversation(nil)
                     } label: {
@@ -301,6 +365,35 @@ public struct RootView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(ClaudeTheme.canvas(colorScheme))
+    }
+
+    private var activeConversation: AGConversation? {
+        guard let convId = viewModel.selectedConversationId else { return nil }
+        return viewModel.activeSnapshot?.conversation.id == convId
+            ? viewModel.activeSnapshot?.conversation
+            : viewModel.conversations.first(where: { $0.id == convId })
+    }
+
+    private func triggerAttachmentPicker(_ kind: AttachmentPickerKind) {
+        dismissKeyboard()
+        Task { @MainActor in
+            // Allow UIMenu and software keyboard to finish dismissing before presenting UIKit pickers
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            switch kind {
+            case .photoLibrary:
+                showPhotosPicker = true
+            case .camera:
+                #if os(iOS)
+                showCamera = true
+                #else
+                showFileImporter = true
+                #endif
+            case .voiceNote:
+                showVoiceRecorder = true
+            case .files:
+                showFileImporter = true
+            }
+        }
     }
 
     private var topBarTitle: String {
@@ -490,6 +583,33 @@ public struct RootView: View {
 
             Spacer()
 
+            if let err = viewModel.actionError, !err.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Text(err)
+                        .font(.caption)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                    Spacer()
+                    Button {
+                        viewModel.actionError = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.orange.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 14)
+                .padding(.bottom, 6)
+            }
+
             // Floating Chin Composer (creates a new conversation immediately on Send)
             floatingHomeComposer
                 .padding(.horizontal, 14)
@@ -553,22 +673,26 @@ public struct RootView: View {
 
             HStack(spacing: 8) {
                 Menu {
-                    PhotosPicker(
-                        selection: $selectedPhotoItems,
-                        maxSelectionCount: 8,
-                        matching: .any(of: [.images, .videos])
-                    ) {
+                    Button {
+                        triggerAttachmentPicker(.photoLibrary)
+                    } label: {
                         Label("Photo Library", systemImage: "photo.on.rectangle")
                     }
                     #if os(iOS)
-                    Button { showCamera = true } label: {
+                    Button {
+                        triggerAttachmentPicker(.camera)
+                    } label: {
                         Label("Take Photo", systemImage: "camera")
                     }
                     #endif
-                    Button { showVoiceRecorder = true } label: {
+                    Button {
+                        triggerAttachmentPicker(.voiceNote)
+                    } label: {
                         Label("Voice Note (16 kHz)", systemImage: "mic")
                     }
-                    Button { showFileImporter = true } label: {
+                    Button {
+                        triggerAttachmentPicker(.files)
+                    } label: {
                         Label("Attach File", systemImage: "paperclip")
                     }
                 } label: {
@@ -602,7 +726,9 @@ public struct RootView: View {
 
                 Spacer()
 
-                Button { showVoiceRecorder = true } label: {
+                Button {
+                    triggerAttachmentPicker(.voiceNote)
+                } label: {
                     Image(systemName: "mic")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -670,12 +796,19 @@ public struct RootView: View {
 
     private func loadPhotos(_ items: [PhotosPickerItem]) async {
         for item in items {
-            if let data = try? await item.loadTransferable(type: Data.self) {
-                let isVideo = item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) })
-                let ext = isVideo ? "mp4" : "jpg"
-                let mime = isVideo ? "video/mp4" : "image/jpeg"
-                let filename = "media-\(UUID().uuidString.prefix(8)).\(ext)"
-                viewModel.addPendingAttachment(filename: filename, mimeType: mime, data: data)
+            do {
+                if let data = try await item.loadTransferable(type: Data.self), !data.isEmpty {
+                    let isVideo = item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) })
+                    let firstType = item.supportedContentTypes.first
+                    let ext = firstType?.preferredFilenameExtension ?? (isVideo ? "mp4" : "jpg")
+                    let mime = firstType?.preferredMIMEType ?? (isVideo ? "video/mp4" : "image/jpeg")
+                    let filename = "media-\(UUID().uuidString.prefix(8)).\(ext)"
+                    viewModel.addPendingAttachment(filename: filename, mimeType: mime, data: data)
+                } else {
+                    viewModel.actionError = "Selected photo or video could not be loaded."
+                }
+            } catch {
+                viewModel.actionError = "Photo import failed: \(error.localizedDescription)"
             }
         }
         selectedPhotoItems = []

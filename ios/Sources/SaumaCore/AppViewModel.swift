@@ -567,6 +567,7 @@ public final class AppViewModel {
 
         do {
             var uploadedIds: [String] = []
+            var uploadedMetas: [AGAttachment] = []
             for item in toUpload {
                 let meta = try await client.uploadAttachment(
                     filename: item.filename,
@@ -575,6 +576,7 @@ public final class AppViewModel {
                     conversationId: convId
                 )
                 uploadedIds.append(meta.id)
+                uploadedMetas.append(meta)
             }
             try await client.sendMessage(
                 conversationId: convId,
@@ -582,6 +584,35 @@ public final class AppViewModel {
                 model: selectedModel.rawValue,
                 attachmentIds: uploadedIds
             )
+            // Optimistically show the reply in the timeline while SSE catches up
+            if let snap = activeSnapshot, snap.conversation.id == convId {
+                let nextStep = (snap.messages.last?.stepIndex ?? 0) + 1
+                let optimisticMsg = AGMessage(
+                    id: "optimistic-\(UUID().uuidString)",
+                    stepIndex: nextStep,
+                    role: "user",
+                    text: trimmed,
+                    attachments: uploadedMetas,
+                    createdAt: ISO8601DateFormatter().string(from: Date()),
+                    isComplete: true
+                )
+                let updatedConv = AGConversation(
+                    id: snap.conversation.id,
+                    metadata: snap.conversation.metadata,
+                    annotations: snap.conversation.annotations,
+                    state: AGConversationState(
+                        summary: snap.conversation.state?.summary,
+                        runState: "RUN_STATE_RUNNING",
+                        updateTime: ISO8601DateFormatter().string(from: Date())
+                    )
+                )
+                activeSnapshot = ConversationSnapshot(
+                    conversation: updatedConv,
+                    messages: snap.messages + [optimisticMsg],
+                    artifacts: snap.artifacts,
+                    seq: snap.seq
+                )
+            }
             draftPrompt = ""
             pendingAttachments = []
         } catch {

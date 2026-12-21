@@ -31,7 +31,7 @@ struct VoiceNoteRecorderSheet: View {
                 VStack(spacing: 6) {
                     Text(formattedTime)
                         .font(.title.monospacedDigit().bold())
-                    Text(isRecording ? "Recording 16 kHz mono AACâ€¦" : "Tap Record to capture a voice prompt")
+                    Text(isRecording ? "Recording 16 kHz mono AAC…" : "Tap Record to capture a voice prompt")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

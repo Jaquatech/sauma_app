@@ -1,21 +1,14 @@
 import SwiftUI
-import PhotosUI
-import UniformTypeIdentifiers
 import SaumaCore
 
 struct ChatDetailView: View {
     @Bindable var viewModel: AppViewModel
     let conversationId: String
+    let onRequestAttachment: (AttachmentPickerKind) -> Void
+    let onOpenModelMenu: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
-    @State private var selectedPhotoItems: [PhotosPickerItem] = []
-    @State private var showFileImporter = false
-    @State private var showCamera = false
-    @State private var showVoiceRecorder = false
-    @State private var showModelMenu = false
     @State private var selectedArtifact: AGArtifact?
-    @State private var showRenameAlert = false
-    @State private var renameText = ""
 
     private var snapshot: ConversationSnapshot? {
         viewModel.activeSnapshot?.conversation.id == conversationId ? viewModel.activeSnapshot : nil
@@ -39,114 +32,44 @@ struct ChatDetailView: View {
             messageTimeline
 
             Divider()
+            if let err = viewModel.actionError, !err.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Text(err)
+                        .font(.caption)
+                        .foregroundStyle(.primary)
+                        .lineLimit(3)
+                    Spacer()
+                    Button {
+                        viewModel.actionError = nil
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.orange.opacity(0.12))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+            }
             if conversation?.isRunning != true, let msgs = snapshot?.messages, !msgs.isEmpty {
                 quickSteeringStrip
             }
             composerBar
         }
         .background(ClaudeTheme.canvas(colorScheme))
-        .navigationTitle(conversation?.displayTitle ?? "Chat")
-        #if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-        #endif
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    if let conv = conversation {
-                        Button {
-                            Task { await viewModel.togglePin(conv) }
-                        } label: {
-                            Label(conv.isPinned ? "Unpin" : "Pin Chat", systemImage: conv.isPinned ? "pin.slash" : "pin")
-                        }
-                        Button {
-                            renameText = conv.displayTitle
-                            showRenameAlert = true
-                        } label: {
-                            Label("Rename", systemImage: "pencil")
-                        }
-                        Button {
-                            Task { await viewModel.toggleArchive(conv) }
-                        } label: {
-                            Label(conv.isArchived ? "Unarchive" : "Archive", systemImage: "archivebox")
-                        }
-                    }
-                    Divider()
-                    Button {
-                        viewModel.openConversation(conversationId)
-                    } label: {
-                        Label("Reload", systemImage: "arrow.clockwise")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-            }
-        }
-        .alert("Rename Chat", isPresented: $showRenameAlert) {
-            TextField("Title", text: $renameText)
-            Button("Save") {
-                if let conv = conversation {
-                    Task { await viewModel.renameConversation(conv, newTitle: renameText) }
-                }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
         .sheet(item: $selectedArtifact) { artifact in
             ArtifactViewerSheet(
                 conversationId: conversationId,
                 artifact: artifact,
                 apiClient: viewModel.currentClient
             )
-        }
-        .onChange(of: selectedPhotoItems) { _, items in
-            Task { await loadPhotos(items) }
-        }
-        .fileImporter(
-            isPresented: $showFileImporter,
-            allowedContentTypes: [.data, .content, .item],
-            allowsMultipleSelection: true
-        ) { result in
-            if case .success(let urls) = result {
-                for url in urls {
-                    let accessed = url.startAccessingSecurityScopedResource()
-                    defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-                    if let data = try? Data(contentsOf: url) {
-                        let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
-                            ?? "application/octet-stream"
-                        viewModel.addPendingAttachment(
-                            filename: url.lastPathComponent,
-                            mimeType: mime,
-                            data: data
-                        )
-                    }
-                }
-            }
-        }
-        #if os(iOS)
-        .sheet(isPresented: $showCamera) {
-            CameraPickerView { captured in
-                viewModel.addPendingAttachment(
-                    filename: captured.filename,
-                    mimeType: captured.mimeType,
-                    data: captured.data
-                )
-            }
-        }
-        #endif
-        .sheet(isPresented: $showVoiceRecorder) {
-            VoiceNoteRecorderSheet { recorded in
-                viewModel.addPendingAttachment(
-                    filename: recorded.filename,
-                    mimeType: recorded.mimeType,
-                    data: recorded.data
-                )
-            }
-        }
-        .sheet(isPresented: $showModelMenu) {
-            TouchModelMenuSheet(
-                selectedModel: $viewModel.selectedModel,
-                selectedEffort: $viewModel.selectedEffort
-            )
-            .presentationDetents([.medium, .large])
         }
         .onAppear {
             if viewModel.selectedConversationId != conversationId {
@@ -301,27 +224,25 @@ struct ChatDetailView: View {
 
             HStack(spacing: 8) {
                 Menu {
-                    PhotosPicker(
-                        selection: $selectedPhotoItems,
-                        maxSelectionCount: 8,
-                        matching: .any(of: [.images, .videos])
-                    ) {
+                    Button {
+                        onRequestAttachment(.photoLibrary)
+                    } label: {
                         Label("Photo Library", systemImage: "photo.on.rectangle")
                     }
                     #if os(iOS)
                     Button {
-                        showCamera = true
+                        onRequestAttachment(.camera)
                     } label: {
                         Label("Take Photo", systemImage: "camera")
                     }
                     #endif
                     Button {
-                        showVoiceRecorder = true
+                        onRequestAttachment(.voiceNote)
                     } label: {
                         Label("Voice Note (16 kHz)", systemImage: "mic")
                     }
                     Button {
-                        showFileImporter = true
+                        onRequestAttachment(.files)
                     } label: {
                         Label("Attach File", systemImage: "doc.badge.plus")
                     }
@@ -336,7 +257,7 @@ struct ChatDetailView: View {
                 .buttonStyle(.plain)
 
                 Button {
-                    showModelMenu = true
+                    onOpenModelMenu()
                 } label: {
                     HStack(spacing: 4) {
                         Text(viewModel.selectedModel.shortName)
@@ -359,7 +280,7 @@ struct ChatDetailView: View {
                 Spacer()
 
                 Button {
-                    showVoiceRecorder = true
+                    onRequestAttachment(.voiceNote)
                 } label: {
                     Image(systemName: "mic")
                         .font(.subheadline)
@@ -369,6 +290,7 @@ struct ChatDetailView: View {
                 .buttonStyle(.plain)
 
                 Button {
+                    dismissKeyboard()
                     Task { await viewModel.sendCurrentMessage() }
                 } label: {
                     if viewModel.isSendingMessage {
@@ -401,19 +323,6 @@ struct ChatDetailView: View {
     private var canSend: Bool {
         !viewModel.draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !viewModel.pendingAttachments.isEmpty
-    }
-
-    private func loadPhotos(_ items: [PhotosPickerItem]) async {
-        for item in items {
-            if let data = try? await item.loadTransferable(type: Data.self) {
-                let isVideo = item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) })
-                let ext = isVideo ? "mp4" : "jpg"
-                let mime = isVideo ? "video/mp4" : "image/jpeg"
-                let filename = "media-\(UUID().uuidString.prefix(8)).\(ext)"
-                viewModel.addPendingAttachment(filename: filename, mimeType: mime, data: data)
-            }
-        }
-        selectedPhotoItems = []
     }
 }
 

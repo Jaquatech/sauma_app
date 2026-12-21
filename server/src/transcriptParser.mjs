@@ -8,6 +8,9 @@ const SAFE_CONV_ID_RE = /^[A-Za-z0-9_-]+$/;
 const ATTACHED_FILE_RE =
   /\[Attached File:\s*([^|]+?)\s*\|\s*id=([a-f0-9-]+)\s*\|\s*mime=([^|]+?)\s*\|\s*size=(\d+)(?:\s*\|\s*path=([^\]]+))?\]/gi;
 
+const SAUMA_MOBILE_RE =
+  /\[SAUMA_USER_MESSAGE_START\]\n?([\s\S]*?)\n?\[SAUMA_USER_MESSAGE_END\]/;
+
 function getDefaultBrainDir() {
   return path.join(os.homedir(), ".gemini", "antigravity", "brain");
 }
@@ -123,6 +126,27 @@ export function parseTranscriptText(rawText) {
       continue;
     }
     if (!entry || typeof entry !== "object") continue;
+
+    if (entry.type === "SYSTEM_MESSAGE" && typeof entry.content === "string") {
+      const saumaMatch = entry.content.match(SAUMA_MOBILE_RE);
+      if (saumaMatch) {
+        flushModel();
+        const { text, attachments } = extractUserContent(saumaMatch[1]);
+        messages.push({
+          id: `step-${entry.step_index ?? messages.length}`,
+          stepIndex: Number(entry.step_index ?? messages.length),
+          role: "user",
+          text,
+          attachments,
+          thinking: null,
+          toolCalls: [],
+          model: null,
+          createdAt: entry.created_at || null,
+          isComplete: true,
+        });
+        continue;
+      }
+    }
 
     if (entry.type === "USER_INPUT" && entry.source === "USER_EXPLICIT") {
       flushModel();

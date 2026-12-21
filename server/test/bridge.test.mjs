@@ -107,6 +107,30 @@ test("parseTranscriptText strips metadata, extracts attachments, and groups mode
   assert.equal(messages[1].isComplete, true);
 });
 
+test("parseTranscriptText extracts Sauma iOS SYSTEM_MESSAGE replies with attachments", () => {
+  const entry = {
+    step_index: 99,
+    source: "SYSTEM",
+    type: "SYSTEM_MESSAGE",
+    created_at: "2026-12-21T20:25:00Z",
+    content: [
+      "User reply from Sauma iOS:",
+      "[SAUMA_USER_MESSAGE_START]",
+      "Please check this photo.",
+      "",
+      "[Attached File: photo.jpg | id=aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee | mime=image/jpeg | size=4096 | path=C:/example/photo.jpg]",
+      "(Use read_file on the attached file path(s) above to view or inspect them.)",
+      "[SAUMA_USER_MESSAGE_END]",
+    ].join("\n"),
+  };
+  const messages = parseTranscriptText(JSON.stringify(entry));
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].role, "user");
+  assert.equal(messages[0].text, "Please check this photo.");
+  assert.equal(messages[0].attachments.length, 1);
+  assert.equal(messages[0].attachments[0].filename, "photo.jpg");
+});
+
 test("redactSensitive masks bearer tokens, query tokens, and JSON secrets", () => {
   const redacted = redactSensitive(
     'Authorization: Bearer supersecret ?token=abc123 {"authToken":"xyz","csrfToken":"qqq"}'

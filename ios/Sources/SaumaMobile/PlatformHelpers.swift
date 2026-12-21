@@ -51,6 +51,20 @@ public struct CameraPickerView: UIViewControllerRepresentable {
 }
 #endif
 
+public enum AttachmentPickerKind: Sendable {
+    case photoLibrary
+    case camera
+    case voiceNote
+    case files
+}
+
+@MainActor
+public func dismissKeyboard() {
+    #if os(iOS) && canImport(UIKit)
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    #endif
+}
+
 public func platformPasteboardString() -> String? {
     #if os(iOS) && canImport(UIKit)
     return UIPasteboard.general.string
