@@ -472,11 +472,7 @@ public struct RootView: View {
     }
 
     private var topBarTitle: String {
-        if let convId = viewModel.selectedConversationId,
-           let conv = viewModel.conversations.first(where: { $0.id == convId }) {
-            return conv.displayTitle
-        }
-        return viewModel.activeProfile?.name ?? "Sauma"
+        viewModel.activeProfile?.name ?? "Sauma"
     }
 
     private var onboardingView: some View {
@@ -578,10 +574,10 @@ public struct RootView: View {
                     .buttonStyle(.plain)
                 }
 
-                // Agent dropdown -> Newest-first Project dropdown -> Arrow button to open latest chat
+                // Agent dropdown (only agents installed/supported on this machine) -> Newest-first Project dropdown -> Arrow button
                 HStack(spacing: 8) {
                     Menu {
-                        ForEach(viewModel.agents) { agent in
+                        ForEach(viewModel.supportedAgentsOnMachine) { agent in
                             Button {
                                 viewModel.selectedAgentId = agent.id
                                 viewModel.selectNewestProjectForAgent()
@@ -594,25 +590,9 @@ public struct RootView: View {
                                 }
                             }
                         }
-                        if viewModel.agents.isEmpty {
+                        if viewModel.supportedAgentsOnMachine.isEmpty {
                             Button("Antigravity Desktop") {
                                 viewModel.selectedAgentId = "antigravity-desktop"
-                                viewModel.selectNewestProjectForAgent()
-                            }
-                            Button("Claude Code") {
-                                viewModel.selectedAgentId = "claude-code"
-                                viewModel.selectNewestProjectForAgent()
-                            }
-                            Button("Codex") {
-                                viewModel.selectedAgentId = "codex"
-                                viewModel.selectNewestProjectForAgent()
-                            }
-                            Button("Gemini CLI") {
-                                viewModel.selectedAgentId = "gemini-cli"
-                                viewModel.selectNewestProjectForAgent()
-                            }
-                            Button("OpenCode") {
-                                viewModel.selectedAgentId = "opencode"
                                 viewModel.selectNewestProjectForAgent()
                             }
                         }

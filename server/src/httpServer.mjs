@@ -1,11 +1,13 @@
 import http from "node:http";
 import fs from "node:fs";
 import crypto from "node:crypto";
+import path from "node:path";
 import { getLanAddresses } from "./config.mjs";
 import { PairingManager } from "./pairing.mjs";
 import { renderQrTerminal, renderQrPng } from "./qr.mjs";
 import { SaumaSyncDB } from "./syncDb.mjs";
 import { AcpManager, detectAgents } from "./acpAdapter.mjs";
+import { ClaudeStore } from "./claudeStore.mjs";
 import { LogRingBuffer, CommandHistory, getSystemTelemetry } from "./diagnostics.mjs";
 import {
   resolveProjectFolder,
@@ -147,11 +149,24 @@ export function createBridgeServer({
   syncDb = new SaumaSyncDB(config.syncDbPath || ":memory:"),
   customAgents = [],
   acpManager = null,
+  claudeStore = null,
   logBuffer = new LogRingBuffer(),
   commandHistory = new CommandHistory(),
 }) {
   const resolvedAcpManager =
     acpManager || new AcpManager({ syncDb, customAgents, logBuffer });
+  const resolvedClaudeStore =
+    claudeStore ||
+    new ClaudeStore({
+      logBuffer,
+      annotationsPath: config.dataDir
+        ? path.join(config.dataDir, "claude-annotations.json")
+        : null,
+    });
+  const listAllProjects = ({ includeSidecars = false } = {}) => [
+    ...lsClient.listProjects({ includeSidecars }),
+    ...resolvedClaudeStore.listProjects(),
+  ];
   const startedAt = Date.now();
   logBuffer.push("INFO", `Sauma Bridge initialized for ${config.machineName}`);
 
@@ -322,7 +337,7 @@ export function createBridgeServer({
         } catch (err) {
           lsError = err.message;
         }
-        const projects = lsClient.listProjects({ includeSidecars: false });
+        const projects = listAllProjects({ includeSidecars: false });
         sendJson(res, 200, {
           ok: true,
           machineName: config.machineName,
@@ -408,7 +423,7 @@ export function createBridgeServer({
           instances = [];
         }
         const activeInstance = instances.find((i) => i.isActive) || instances[0] || null;
-        const projects = lsClient.listProjects({ includeSidecars: false });
+        const projects = listAllProjects({ includeSidecars: false });
         sendJson(res, 200, {
           machineName: config.machineName,
           platform: process.platform,
@@ -458,7 +473,11 @@ export function createBridgeServer({
       // GET /api/projects
       if (req.method === "GET" && pathname === "/api/projects") {
         const includeSidecars = url.searchParams.get("includeSidecars") === "true";
-        const projects = lsClient.listProjects({ includeSidecars });
+        const agentId = url.searchParams.get("agentId") || "";
+        let projects = listAllProjects({ includeSidecars });
+        if (agentId) {
+          projects = projects.filter((p) => !p.agentId || p.agentId === agentId);
+        }
         sendJson(res, 200, { projects });
         return;
       }
@@ -468,7 +487,12 @@ export function createBridgeServer({
       if (req.method === "GET" && projFilesMatch) {
         const folderIndex = url.searchParams.get("folderIndex") || "0";
         const relPath = url.searchParams.get("path") || "";
-        const rootReal = resolveProjectFolder(lsClient, projFilesMatch[1], folderIndex);
+        const rootReal = resolveProjectFolder(
+          lsClient,
+          projFilesMatch[1],
+          folderIndex,
+          resolvedClaudeStore.listProjects()
+        );
         sendJson(res, 200, listProjectFiles(rootReal, relPath));
         return;
       }
@@ -478,7 +502,12 @@ export function createBridgeServer({
       if (req.method === "GET" && projFileMatch) {
         const folderIndex = url.searchParams.get("folderIndex") || "0";
         const relPath = url.searchParams.get("path") || "";
-        const rootReal = resolveProjectFolder(lsClient, projFileMatch[1], folderIndex);
+        const rootReal = resolveProjectFolder(
+          lsClient,
+          projFileMatch[1],
+          folderIndex,
+          resolvedClaudeStore.listProjects()
+        );
         sendJson(res, 200, readProjectFile(rootReal, relPath));
         return;
       }
@@ -487,7 +516,12 @@ export function createBridgeServer({
       const projDiffMatch = pathname.match(/^\/api\/projects\/([A-Za-z0-9_-]+)\/diff$/);
       if (req.method === "GET" && projDiffMatch) {
         const folderIndex = url.searchParams.get("folderIndex") || "0";
-        const rootReal = resolveProjectFolder(lsClient, projDiffMatch[1], folderIndex);
+        const rootReal = resolveProjectFolder(
+          lsClient,
+          projDiffMatch[1],
+          folderIndex,
+          resolvedClaudeStore.listProjects()
+        );
         const diff = await getProjectGitDiff(rootReal);
         sendJson(res, 200, diff);
         return;
@@ -498,7 +532,12 @@ export function createBridgeServer({
       if (req.method === "POST" && projExecMatch) {
         const body = await readJsonBody(req);
         const folderIndex = body.folderIndex ?? 0;
-        const rootReal = resolveProjectFolder(lsClient, projExecMatch[1], folderIndex);
+        const rootReal = resolveProjectFolder(
+          lsClient,
+          projExecMatch[1],
+          folderIndex,
+          resolvedClaudeStore.listProjects()
+        );
         const result = await execProjectCommand({
           rootRealPath: rootReal,
           projectId: projExecMatch[1],
@@ -522,22 +561,32 @@ export function createBridgeServer({
         const includeArchived = url.searchParams.get("includeArchived") === "true";
 
         const acpConversations = syncDb.listSessions({ projectId, includeArchived });
+        const claudeConversations = resolvedClaudeStore.listConversations({
+          projectId,
+          includeArchived,
+        });
         let lsConversations = [];
         let nextPageToken = null;
-        try {
-          const result = await lsClient.listConversations({
-            projectId,
-            pageToken,
-            pageSize,
-            includeArchived,
-          });
-          lsConversations = result.conversations.map(tagLsConversation);
-          nextPageToken = result.nextPageToken;
-        } catch {
-          // Antigravity Desktop App may be closed; still return ACP conversations cleanly.
+        if (!projectId || !ClaudeStore.isClaudeProjectId(projectId)) {
+          try {
+            const result = await lsClient.listConversations({
+              projectId,
+              pageToken,
+              pageSize,
+              includeArchived,
+            });
+            lsConversations = result.conversations.map(tagLsConversation);
+            nextPageToken = result.nextPageToken;
+          } catch {
+            // Antigravity Desktop App may be closed; still return ACP & Claude conversations cleanly.
+          }
         }
 
-        const merged = sortConversationsByUpdated([...acpConversations, ...lsConversations]);
+        const merged = sortConversationsByUpdated([
+          ...acpConversations,
+          ...claudeConversations,
+          ...lsConversations,
+        ]);
         sendJson(res, 200, { conversations: merged, nextPageToken });
         return;
       }
@@ -573,7 +622,7 @@ export function createBridgeServer({
         // Resolve project folder for ACP cwd
         let cwd = process.cwd();
         if (body.projectId) {
-          const projects = lsClient.listProjects({ includeSidecars: false });
+          const projects = listAllProjects({ includeSidecars: false });
           const proj = projects.find((p) => p.id === body.projectId);
           if (proj?.folders?.[0] && fs.existsSync(proj.folders[0])) {
             cwd = proj.folders[0];
@@ -691,9 +740,17 @@ export function createBridgeServer({
         const limit = Number(url.searchParams.get("limit") || 500);
         if (!AcpManager.isAcpSessionId(convId) && syncDb.getLatestSeq(convId) === 0) {
           try {
-            const conversation = tagLsConversation(await lsClient.getConversation(convId));
-            const messages = parseTranscript(convId, brainRoot);
-            syncDb.syncTranscriptSnapshot(convId, conversation, messages);
+            if (ClaudeStore.isClaudeSessionId(convId)) {
+              const conversation = resolvedClaudeStore.getConversation(convId);
+              if (conversation) {
+                const messages = resolvedClaudeStore.parseMessages(convId);
+                syncDb.syncTranscriptSnapshot(convId, conversation, messages);
+              }
+            } else {
+              const conversation = tagLsConversation(await lsClient.getConversation(convId));
+              const messages = parseTranscript(convId, brainRoot);
+              syncDb.syncTranscriptSnapshot(convId, conversation, messages);
+            }
           } catch {
             // Leave existing sync events empty if LS is offline
           }
@@ -721,6 +778,52 @@ export function createBridgeServer({
         let cachedConversation = null;
 
         const isAcp = AcpManager.isAcpSessionId(convId);
+        const isClaude = ClaudeStore.isClaudeSessionId(convId);
+
+        if (isClaude) {
+          const sendClaudeSnapshotIfChanged = (force = false) => {
+            if (closed) return;
+            const fp = resolvedClaudeStore.getTranscriptFingerprint(convId);
+            if (!force && fp === lastFingerprint) return;
+            const conversation = resolvedClaudeStore.getConversation(convId);
+            if (!conversation) {
+              if (force) writeSseEvent(res, "error", { error: "Claude session not found" });
+              return;
+            }
+            const messages = resolvedClaudeStore.parseMessages(convId);
+            const lastMsg = messages[messages.length - 1];
+            const key = [
+              conversation.state?.runState || "",
+              conversation.annotations?.title || "",
+              messages.length,
+              lastMsg?.text?.length || 0,
+              lastMsg?.toolCalls?.length || 0,
+              fp,
+            ].join("|");
+            if (force || key !== lastKey) {
+              lastKey = key;
+              lastFingerprint = fp;
+              const seq = syncDb.syncTranscriptSnapshot(convId, conversation, messages);
+              writeSseEvent(res, "snapshot", {
+                conversation,
+                messages,
+                artifacts: [],
+                seq,
+              });
+            }
+          };
+          sendClaudeSnapshotIfChanged(true);
+          const pollTimer = setInterval(() => sendClaudeSnapshotIfChanged(false), 750);
+          const heartbeatTimer = setInterval(() => {
+            if (!closed) res.write(": heartbeat\n\n");
+          }, 15000);
+          req.on("close", () => {
+            closed = true;
+            clearInterval(pollTimer);
+            clearInterval(heartbeatTimer);
+          });
+          return;
+        }
 
         if (isAcp) {
           const sendAcpSnapshot = () => {
@@ -842,6 +945,15 @@ export function createBridgeServer({
           sendJson(res, 200, { ok: true });
           return;
         }
+        if (ClaudeStore.isClaudeSessionId(convId)) {
+          await resolvedClaudeStore.sendMessage({
+            conversationId: convId,
+            promptText,
+            model: body.model || undefined,
+          });
+          sendJson(res, 200, { ok: true });
+          return;
+        }
         await lsClient.sendMessage({
           conversationId: convId,
           promptText,
@@ -857,6 +969,7 @@ export function createBridgeServer({
       if (convMatch) {
         const convId = convMatch[1];
         const isAcp = AcpManager.isAcpSessionId(convId);
+        const isClaude = ClaudeStore.isClaudeSessionId(convId);
 
         if (req.method === "GET") {
           if (isAcp) {
@@ -867,6 +980,17 @@ export function createBridgeServer({
             }
             const messages = syncDb.getMessages(convId);
             const seq = syncDb.getLatestSeq(convId);
+            sendJson(res, 200, { conversation, messages, artifacts: [], seq });
+            return;
+          }
+          if (isClaude) {
+            const conversation = resolvedClaudeStore.getConversation(convId);
+            if (!conversation) {
+              sendJson(res, 404, { error: "Claude conversation not found" });
+              return;
+            }
+            const messages = resolvedClaudeStore.parseMessages(convId);
+            const seq = syncDb.syncTranscriptSnapshot(convId, conversation, messages);
             sendJson(res, 200, { conversation, messages, artifacts: [], seq });
             return;
           }
@@ -893,6 +1017,15 @@ export function createBridgeServer({
             sendJson(res, 200, { conversation });
             return;
           }
+          if (isClaude) {
+            const conversation = resolvedClaudeStore.updateAnnotations(convId, annotations);
+            if (!conversation) {
+              sendJson(res, 404, { error: "Claude conversation not found" });
+              return;
+            }
+            sendJson(res, 200, { conversation });
+            return;
+          }
           const conversation = tagLsConversation(await lsClient.updateConversation(convId, annotations));
           sendJson(res, 200, { conversation });
           return;
@@ -901,6 +1034,11 @@ export function createBridgeServer({
         if (req.method === "DELETE") {
           if (isAcp) {
             resolvedAcpManager.deleteSession(convId);
+            sendJson(res, 200, { ok: true });
+            return;
+          }
+          if (isClaude) {
+            resolvedClaudeStore.updateAnnotations(convId, { archived: true });
             sendJson(res, 200, { ok: true });
             return;
           }
@@ -921,6 +1059,11 @@ export function createBridgeServer({
     }
   });
 
-  server.sauma = { syncDb, acpManager: resolvedAcpManager, pairingManager };
+  server.sauma = {
+    syncDb,
+    acpManager: resolvedAcpManager,
+    claudeStore: resolvedClaudeStore,
+    pairingManager,
+  };
   return server;
 }

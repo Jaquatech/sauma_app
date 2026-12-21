@@ -491,6 +491,7 @@ export class AntigravityLSClient {
             id: String(raw.id),
             name: String(raw.name || raw.id),
             folders,
+            agentId: "antigravity-desktop",
             isSidecar,
             sidecarId: raw.sidecar?.sidecarId || null,
           });
@@ -512,6 +513,7 @@ export class AntigravityLSClient {
           id: `workspace-${idx}`,
           name: path.basename(dir) || dir,
           folders: [dir],
+          agentId: "antigravity-desktop",
           isSidecar: false,
           sidecarId: null,
         });

@@ -112,6 +112,12 @@ public final class AppViewModel {
         showSplashOverlay = false
     }
 
+    /// Only agents actually installed/running on the connected machine (falls back to all reported agents if none report `installed`).
+    public var supportedAgentsOnMachine: [AGAgentInfo] {
+        let installed = agents.filter { $0.installed }
+        return installed.isEmpty ? agents : installed
+    }
+
     public func agentDisplayName(for agentId: String?) -> String {
         guard let agentId, !agentId.isEmpty else { return "Agent" }
         if let match = agents.first(where: { $0.id == agentId }) {
@@ -213,9 +219,11 @@ public final class AppViewModel {
         let q = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let baseList: [AGConversation]
         if let selectedProjectId, let project = projectMap[selectedProjectId] {
-            baseList = conversations(forProject: project, agentId: nil)
+            baseList = conversations(forProject: project, agentId: selectedAgentId)
         } else {
-            baseList = conversations.filter { includeArchived || !$0.isArchived }
+            baseList = conversations.filter {
+                (includeArchived || !$0.isArchived) && $0.agentId == selectedAgentId
+            }
         }
         guard !q.isEmpty else { return baseList }
         return baseList.filter { conv in
@@ -237,27 +245,35 @@ public final class AppViewModel {
     }
 
     /// Returns non-archived conversations belonging to `project` (matching `projectId` or an exact
-    /// project-name title match when a conversation was started in another workspace window),
+    /// project-name title match within the same agent when a conversation was started in another workspace window),
     /// optionally scoped to `agentId`.
     public func conversations(forProject project: AGProject, agentId: String? = nil) -> [AGConversation] {
+        let effectiveAgent = agentId ?? project.agentId
+        if project.id.hasPrefix("claude_proj_") {
+            return conversations.filter { conv in
+                if !includeArchived && conv.isArchived { return false }
+                if let effectiveAgent, !effectiveAgent.isEmpty, conv.agentId != effectiveAgent { return false }
+                return conv.projectId == project.id
+            }
+        }
+
         let targetName = project.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let otherProjectNames: Set<String> = Set(
+        let siblingProjectNames: Set<String> = Set(
             projects
-                .filter { $0.id != project.id }
+                .filter { $0.id != project.id && $0.agentId == project.agentId }
                 .map { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
         )
 
         return conversations.filter { conv in
             if !includeArchived && conv.isArchived { return false }
-            if let agentId, !agentId.isEmpty, conv.agentId != agentId { return false }
+            if let effectiveAgent, !effectiveAgent.isEmpty, conv.agentId != effectiveAgent { return false }
 
             let titleNorm = conv.displayTitle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if titleNorm == targetName {
                 return true
             }
             if conv.projectId == project.id {
-                // Avoid claiming a conversation whose title explicitly matches a different project
-                if otherProjectNames.contains(titleNorm) {
+                if siblingProjectNames.contains(titleNorm) {
                     return false
                 }
                 return true
@@ -266,9 +282,27 @@ public final class AppViewModel {
         }
     }
 
-    /// Projects ordered by most recent conversation activity for the currently selected agent (falling back to any agent).
+    /// Projects relevant to `selectedAgentId` (shows Claude's `~/.claude/projects` when Claude Code is selected,
+    /// Antigravity's projects when Antigravity Desktop is selected, and deduplicated workspace folders for other CLI agents).
+    public var projectsForSelectedAgent: [AGProject] {
+        let matching = projects.filter { $0.agentId == nil || $0.agentId == selectedAgentId }
+        if !matching.isEmpty {
+            return matching
+        }
+        var seenFolders = Set<String>()
+        var deduped: [AGProject] = []
+        for proj in projects {
+            let key = (proj.folders.first ?? proj.name).lowercased()
+            if seenFolders.insert(key).inserted {
+                deduped.append(proj)
+            }
+        }
+        return deduped
+    }
+
+    /// Projects for the currently selected agent ordered by most recent conversation activity (newest up).
     public var sortedProjectsByRecentActivity: [AGProject] {
-        projects.sorted { lhs, rhs in
+        projectsForSelectedAgent.sorted { lhs, rhs in
             let lhsLatest = conversations(forProject: lhs, agentId: selectedAgentId).first?.state?.updateTime
                 ?? conversations(forProject: lhs, agentId: nil).first?.state?.updateTime
                 ?? ""
@@ -356,6 +390,7 @@ public final class AppViewModel {
         apiClient = SaumaAPIClient(baseURL: profile.baseURL, authToken: profile.authToken)
         selectedConversationId = nil
         activeSnapshot = nil
+        pendingAttachments = []
         Task {
             await connectAndRefresh()
         }
@@ -401,8 +436,14 @@ public final class AppViewModel {
             conversations = try await loadedConvs.0
             if let (loadedAgents, defaultAgentId) = try? await client.listAgents() {
                 agents = loadedAgents
-                if !loadedAgents.contains(where: { $0.id == selectedAgentId }), let def = defaultAgentId {
-                    selectedAgentId = def
+                let installed = loadedAgents.filter { $0.installed }
+                let allowed = installed.isEmpty ? loadedAgents : installed
+                if !allowed.contains(where: { $0.id == selectedAgentId }) {
+                    if let def = defaultAgentId, allowed.contains(where: { $0.id == def }) {
+                        selectedAgentId = def
+                    } else if let firstAllowed = allowed.first {
+                        selectedAgentId = firstAllowed.id
+                    }
                 }
             }
             for c in conversations {
@@ -454,7 +495,6 @@ public final class AppViewModel {
         stopStream()
         selectedConversationId = id
         activeSnapshot = nil
-        pendingAttachments = []
         guard let id else { return }
 
         if isDemoMode {

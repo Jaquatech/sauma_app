@@ -14,8 +14,8 @@ function httpError(statusCode, message) {
   return err;
 }
 
-export function resolveProjectFolder(lsClient, projectId, folderIndex = 0) {
-  const projects = lsClient.listProjects({ includeSidecars: false });
+export function resolveProjectFolder(lsClient, projectId, folderIndex = 0, extraProjects = []) {
+  const projects = [...lsClient.listProjects({ includeSidecars: false }), ...extraProjects];
   const project = projects.find((p) => p.id === projectId);
   if (!project) {
     throw httpError(404, `Project not found: ${projectId}`);

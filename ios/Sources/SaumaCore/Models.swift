@@ -127,6 +127,7 @@ public struct AGProject: Codable, Sendable, Identifiable, Equatable, Hashable {
     public let id: String
     public let name: String
     public let folders: [String]
+    public let agentId: String?
     public let isSidecar: Bool?
     public let sidecarId: String?
 
@@ -134,12 +135,14 @@ public struct AGProject: Codable, Sendable, Identifiable, Equatable, Hashable {
         id: String,
         name: String,
         folders: [String] = [],
+        agentId: String? = nil,
         isSidecar: Bool? = false,
         sidecarId: String? = nil
     ) {
         self.id = id
         self.name = name
         self.folders = folders
+        self.agentId = agentId
         self.isSidecar = isSidecar
         self.sidecarId = sidecarId
     }

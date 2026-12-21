@@ -11,6 +11,7 @@ import { encodeQrMatrix, renderQrTerminal, renderQrBmp, renderQrPng } from "../s
 import { SaumaSyncDB } from "../src/syncDb.mjs";
 import { AcpManager } from "../src/acpAdapter.mjs";
 import { parseTranscriptText } from "../src/transcriptParser.mjs";
+import { ClaudeStore, cleanClaudeUserText, parseClaudeTranscriptText } from "../src/claudeStore.mjs";
 import { redactSensitive } from "../src/diagnostics.mjs";
 import { createBridgeServer } from "../src/httpServer.mjs";
 
@@ -129,6 +130,85 @@ test("parseTranscriptText extracts Sauma iOS SYSTEM_MESSAGE replies with attachm
   assert.equal(messages[0].text, "Please check this photo.");
   assert.equal(messages[0].attachments.length, 1);
   assert.equal(messages[0].attachments[0].filename, "photo.jpg");
+});
+
+test("ClaudeStore discovers ~/.claude/projects, unwraps <wake> XML, and parses transcripts", () => {
+  const tmpClaude = fs.mkdtempSync(path.join(os.tmpdir(), "sauma-claude-test-"));
+  try {
+    const slugDir = path.join(tmpClaude, "projects", "C--Tools-softico-archive");
+    fs.mkdirSync(slugDir, { recursive: true });
+    const sessionUuid = "f383442f-d55a-45fb-be00-339b38604de0";
+    const jsonlLines = [
+      JSON.stringify({ type: "tools-used", sessionId: sessionUuid, tools: [] }),
+      JSON.stringify({
+        type: "user",
+        isSidechain: false,
+        isMeta: false,
+        uuid: "u-1",
+        timestamp: "2026-12-20T10:00:00Z",
+        cwd: "C:\\Tools\\softico_archive",
+        sessionId: sessionUuid,
+        message: {
+          role: "user",
+          content:
+            '<wake reason="mention"><project id="chan_1"><message trigger="true" from="human">Check customer query &amp; don&#39;t reset passwords.</message></project></wake>',
+        },
+      }),
+      JSON.stringify({
+        type: "assistant",
+        isSidechain: false,
+        uuid: "a-1",
+        timestamp: "2026-12-20T10:00:02Z",
+        cwd: "C:\\Tools\\softico_archive",
+        message: {
+          role: "assistant",
+          model: "claude-sonnet-4-5",
+          content: [{ type: "thinking", thinking: "Inspecting archive queries..." }],
+        },
+      }),
+      JSON.stringify({
+        type: "assistant",
+        isSidechain: false,
+        uuid: "a-2",
+        timestamp: "2026-12-20T10:00:04Z",
+        cwd: "C:\\Tools\\softico_archive",
+        message: {
+          role: "assistant",
+          model: "claude-sonnet-4-5",
+          content: [
+            { type: "tool_use", id: "toolu_1", name: "Read", input: { file_path: "C:\\Tools\\softico_archive\\src\\db.ts" } },
+            { type: "text", text: "Verified the customer query in `db.ts`." },
+          ],
+        },
+      }),
+    ];
+    fs.writeFileSync(path.join(slugDir, `${sessionUuid}.jsonl`), jsonlLines.join("\n") + "\n", "utf8");
+
+    const store = new ClaudeStore({ claudeDir: tmpClaude });
+    const projs = store.listProjects();
+    assert.equal(projs.length, 1);
+    assert.equal(projs[0].id, "claude_proj_C--Tools-softico-archive");
+    assert.equal(projs[0].name, "softico_archive");
+    assert.equal(projs[0].agentId, "claude-code");
+
+    const convs = store.listConversations();
+    assert.equal(convs.length, 1);
+    assert.equal(convs[0].id, `claude_${sessionUuid}`);
+    assert.equal(convs[0].metadata.agentId, "claude-code");
+    assert.match(convs[0].annotations.title, /Check customer query & don't reset passwords/);
+
+    const msgs = store.parseMessages(`claude_${sessionUuid}`);
+    assert.equal(msgs.length, 2);
+    assert.equal(msgs[0].role, "user");
+    assert.equal(msgs[0].text, "Check customer query & don't reset passwords.");
+    assert.equal(msgs[1].role, "assistant");
+    assert.match(msgs[1].thinking, /Inspecting archive queries/);
+    assert.equal(msgs[1].toolCalls.length, 1);
+    assert.equal(msgs[1].toolCalls[0].summary, "db.ts");
+    assert.match(msgs[1].text, /Verified the customer query/);
+  } finally {
+    fs.rmSync(tmpClaude, { recursive: true, force: true });
+  }
 });
 
 test("redactSensitive masks bearer tokens, query tokens, and JSON secrets", () => {

@@ -43,7 +43,7 @@ if (Test-Path $logoSrc) {
 # Write sidecar.json with resolved absolute repo paths (UTF-8 without BOM)
 $sidecarObj = [ordered]@{
     display_name   = 'Sauma Bridge'
-    description    = 'Local HTTP/SSE + universal ACP companion daemon on port 8787 for the Sauma iPhone app.'
+    description    = 'Local HTTP/SSE + Claude & ACP companion daemon on port 8787 for the Sauma iPhone app.'
     command        = 'node'
     args           = @(
         (Join-Path $repoRoot 'server\src\index.mjs'),

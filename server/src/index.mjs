@@ -6,6 +6,7 @@ import { PairingManager } from "./pairing.mjs";
 import { renderQrTerminal } from "./qr.mjs";
 import { SaumaSyncDB } from "./syncDb.mjs";
 import { AcpManager, detectAgents } from "./acpAdapter.mjs";
+import { ClaudeStore } from "./claudeStore.mjs";
 import { LogRingBuffer, CommandHistory } from "./diagnostics.mjs";
 import { createBridgeServer } from "./httpServer.mjs";
 
@@ -41,6 +42,10 @@ const commandHistory = new CommandHistory();
 const syncDb = await new SaumaSyncDB(config.syncDbPath).init();
 const pairingManager = new PairingManager(config);
 const acpManager = new AcpManager({ syncDb, logBuffer });
+const claudeStore = new ClaudeStore({
+  logBuffer,
+  annotationsPath: `${config.dataDir}/claude-annotations.json`,
+});
 
 const server = createBridgeServer({
   config,
@@ -49,6 +54,7 @@ const server = createBridgeServer({
   pairingManager,
   syncDb,
   acpManager,
+  claudeStore,
   logBuffer,
   commandHistory,
 });
@@ -100,6 +106,7 @@ server.listen(config.port, config.host, async () => {
 
 function shutdown() {
   acpManager.shutdown();
+  claudeStore.shutdown();
   syncDb.close();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 2000).unref();

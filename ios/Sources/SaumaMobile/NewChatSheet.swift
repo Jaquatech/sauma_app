@@ -42,14 +42,10 @@ struct NewChatSheet: View {
             Form {
                 Section("Agent, Project & Model") {
                     Picker("Agent", selection: $selectedAgentId) {
-                        if viewModel.agents.isEmpty {
+                        if viewModel.supportedAgentsOnMachine.isEmpty {
                             Text("Antigravity").tag("antigravity-desktop")
-                            Text("Claude Code").tag("claude-code")
-                            Text("Codex").tag("codex")
-                            Text("Gemini CLI").tag("gemini-cli")
-                            Text("OpenCode").tag("opencode")
                         } else {
-                            ForEach(viewModel.agents) { agent in
+                            ForEach(viewModel.supportedAgentsOnMachine) { agent in
                                 Text(agent.name).tag(agent.id)
                             }
                         }
