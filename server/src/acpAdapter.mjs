@@ -164,6 +164,16 @@ function resolveLaunchSpec(agentId, customAgents = []) {
     return { command: directBin, args: spec.args };
   }
   if (spec.npxArgs) {
+    const bundledNpxCli = path.join(
+      path.dirname(process.execPath),
+      "node_modules",
+      "npm",
+      "bin",
+      "npx-cli.js"
+    );
+    if (fs.existsSync(bundledNpxCli)) {
+      return { command: process.execPath, args: [bundledNpxCli, ...spec.npxArgs] };
+    }
     const npxBin = findExecutableInPath(["npx"]);
     if (npxBin) {
       return { command: npxBin, args: spec.npxArgs };
@@ -184,6 +194,12 @@ function safeResolveWithin(rootDir, targetPath) {
   return candidate;
 }
 
+function quoteWinCmdArg(arg) {
+  const s = String(arg);
+  if (!/[\s"&|<>^()]/.test(s)) return s;
+  return `"${s.replace(/"/g, '""')}"`;
+}
+
 class AcpProcessClient {
   constructor({ command, args, cwd, onUpdate, onExit }) {
     this.command = command;
@@ -199,13 +215,25 @@ class AcpProcessClient {
   }
 
   async start() {
-    const useShell = process.platform === "win32" && /\.(cmd|bat)$/i.test(this.command);
-    this.proc = spawn(this.command, this.args, {
-      cwd: this.cwd,
-      stdio: ["pipe", "pipe", "pipe"],
-      shell: useShell,
-      windowsHide: true,
-    });
+    const isWinBatch = process.platform === "win32" && /\.(cmd|bat)$/i.test(this.command);
+    if (isWinBatch) {
+      const comspec = process.env.ComSpec || "cmd.exe";
+      const cmdLine = `"${quoteWinCmdArg(this.command)}${
+        this.args.length ? " " + this.args.map(quoteWinCmdArg).join(" ") : ""
+      }"`;
+      this.proc = spawn(comspec, ["/d", "/s", "/c", cmdLine], {
+        cwd: this.cwd,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsVerbatimArguments: true,
+        windowsHide: true,
+      });
+    } else {
+      this.proc = spawn(this.command, this.args, {
+        cwd: this.cwd,
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+      });
+    }
 
     const rl = readline.createInterface({ input: this.proc.stdout });
     rl.on("line", (line) => {
