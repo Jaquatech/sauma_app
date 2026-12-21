@@ -52,6 +52,11 @@ export function cleanClaudeUserText(raw) {
   return text;
 }
 
+function crossPlatformBasename(p) {
+  const parts = String(p || "").replace(/\\/g, "/").replace(/\/+$/, "").split("/").filter(Boolean);
+  return parts[parts.length - 1] || String(p || "");
+}
+
 function summarizeToolInput(input) {
   if (!input || typeof input !== "object") return "";
   const candidate =
@@ -66,7 +71,7 @@ function summarizeToolInput(input) {
   if (!candidate) return "";
   const s = String(candidate).trim();
   if (s.includes("/") || s.includes("\\")) {
-    const base = path.basename(s);
+    const base = crossPlatformBasename(s);
     if (base && base.length <= 48) return base;
   }
   return s.length > 64 ? s.slice(0, 61) + "..." : s;
@@ -409,7 +414,7 @@ export class ClaudeStore {
       }
 
       const displayName = resolvedCwd
-        ? path.basename(resolvedCwd) || resolvedCwd
+        ? crossPlatformBasename(resolvedCwd)
         : slug.replace(/^[A-Za-z]--/, "").replace(/-/g, "/");
 
       groups.push({
