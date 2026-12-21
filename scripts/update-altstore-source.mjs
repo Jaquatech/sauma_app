@@ -31,15 +31,28 @@ function main() {
     throw new Error("altstore-source.json missing apps[0]");
   }
 
-  const repo = args.repo || process.env.GITHUB_REPOSITORY || "OWNER/REPO";
-  const versionRaw = args.version || process.env.RELEASE_VERSION || app.versions?.[0]?.version || "1.1.0";
+  const repo = args.repo || process.env.GITHUB_REPOSITORY || "Jaquatech/antigravity-iphone";
+  const iconURL = `https://raw.githubusercontent.com/${repo}/main/assets/icon.png`;
+
+  // Ensure all required AltStore / SideStore fields remain populated
+  raw.iconURL = raw.iconURL || iconURL;
+  raw.tintColor = raw.tintColor || "D97757";
+  raw.website = raw.website || `https://github.com/${repo}`;
+  raw.featuredApps = raw.featuredApps || [app.bundleIdentifier];
+
+  app.iconURL = app.iconURL || iconURL;
+  app.tintColor = app.tintColor || "D97757";
+  app.category = app.category || "developer";
+  app.screenshots = Array.isArray(app.screenshots) ? app.screenshots : [];
+
+  const versionRaw = args.version || process.env.RELEASE_VERSION || app.versions?.[0]?.version || "1.1.1";
   const version = String(versionRaw).replace(/^v/i, "");
   const tag = `v${version}`;
   const downloadURL =
     args["download-url"] ||
     `https://github.com/${repo}/releases/download/${tag}/AntigravityMobile.ipa`;
   const size = args.size !== undefined ? Number(args.size) || 0 : app.versions?.[0]?.size || 0;
-  const date = args.date || new Date().toISOString().slice(0, 10);
+  const date = args.date || new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
   const notes = args.notes || app.versions?.[0]?.localizedDescription || `Release ${tag}`;
 
   const nextVersion = {
@@ -50,6 +63,12 @@ function main() {
     size,
     minOSVersion: "17.0",
   };
+  if (args["build-version"]) {
+    nextVersion.buildVersion = String(args["build-version"]);
+  }
+  if (args.sha256) {
+    nextVersion.sha256 = String(args.sha256).toLowerCase();
+  }
 
   const existing = (app.versions || []).filter((v) => v.version !== version);
   app.versions = [nextVersion, ...existing].slice(0, 15);

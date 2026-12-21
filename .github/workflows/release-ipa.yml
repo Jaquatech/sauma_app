@@ -71,11 +71,13 @@ jobs:
       - name: Update AltStore / SideStore source manifest
         run: |
           IPA_SIZE=$(stat -f%z AntigravityMobile.ipa 2>/dev/null || echo 0)
+          IPA_SHA256=$(shasum -a 256 AntigravityMobile.ipa | awk '{print $1}')
           node scripts/update-altstore-source.mjs \
             --repo "${{ github.repository }}" \
             --version "${{ steps.meta.outputs.version }}" \
             --size "$IPA_SIZE" \
-            --notes "Automated GitHub release ${{ steps.meta.outputs.tag }}"
+            --sha256 "$IPA_SHA256" \
+            --notes "Release ${{ steps.meta.outputs.tag }} — bundled app icon & AltStore/SideStore source fix."
 
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"

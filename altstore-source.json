@@ -3,7 +3,12 @@
   "identifier": "com.antigravity.mobile.source",
   "subtitle": "Native SwiftUI iPhone companion for Google Antigravity",
   "description": "Direct GitHub Releases feed for wireless installs and automatic updates via SideStore or AltStore.",
+  "iconURL": "https://raw.githubusercontent.com/Jaquatech/antigravity-iphone/main/assets/icon.png",
   "website": "https://github.com/Jaquatech/antigravity-iphone",
+  "tintColor": "D97757",
+  "featuredApps": [
+    "com.antigravity.mobile"
+  ],
   "apps": [
     {
       "name": "Antigravity",
@@ -11,14 +16,19 @@
       "developerName": "Jaquatech",
       "subtitle": "Connect to your Antigravity PC from anywhere",
       "localizedDescription": "Native SwiftUI iPhone client for Google Antigravity with clean sidebar, Remote Control instance switching, project filtering, live SSE streaming, attachments, voice notes, workspace IDE inspector, and local settings sync/wipe.",
+      "iconURL": "https://raw.githubusercontent.com/Jaquatech/antigravity-iphone/main/assets/icon.png",
       "tintColor": "D97757",
+      "category": "developer",
+      "screenshots": [],
       "versions": [
         {
           "version": "1.1.0",
-          "date": "2026-12-21",
-          "localizedDescription": "Automated GitHub release v1.1.0",
+          "buildVersion": "2",
+          "date": "2026-12-21T11:47:18Z",
+          "localizedDescription": "Initial release with Claude-inspired UI, slide-out sidebar, Remote Control instance switcher, live SSE streaming, attachments, voice notes, workspace IDE inspector, and local settings sync/wipe.",
           "downloadURL": "https://github.com/Jaquatech/antigravity-iphone/releases/download/v1.1.0/AntigravityMobile.ipa",
           "size": 5097010,
+          "sha256": "ac0a6c48bb0fe4fcb280ef6b34ab280721e1f473998e290ec3e73f1aba615a31",
           "minOSVersion": "17.0"
         }
       ],

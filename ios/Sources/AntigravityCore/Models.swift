@@ -514,7 +514,7 @@ public struct AGSystemTelemetry: Codable, Sendable, Equatable {
 }
 
 public enum AppVersion {
-    public static let current = "1.1.0"
+    public static let current = "1.1.1"
 }
 
 public struct AGLSInstance: Codable, Sendable, Identifiable, Equatable {
