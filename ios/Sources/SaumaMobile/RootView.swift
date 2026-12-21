@@ -668,7 +668,7 @@ public struct RootView: View {
             }
 
             TextField("How can I help you today?", text: $viewModel.draftPrompt, axis: .vertical)
-                .lineLimit(1...6)
+                .lineLimit(2...6)
                 .font(.body)
 
             HStack(spacing: 8) {

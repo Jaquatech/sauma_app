@@ -219,7 +219,7 @@ struct ChatDetailView: View {
             }
 
             TextField("Reply to \(viewModel.agentDisplayName(for: conversation?.agentId))…", text: $viewModel.draftPrompt, axis: .vertical)
-                .lineLimit(1...6)
+                .lineLimit(2...6)
                 .font(.body)
 
             HStack(spacing: 8) {
