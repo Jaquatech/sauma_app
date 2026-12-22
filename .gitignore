@@ -10,3 +10,5 @@ releases/
 
 ios/*.xcodeproj/
 ios/build/
+appstore-assets/
+

@@ -1,15 +1,24 @@
 {
   "name": "sauma-bridge",
   "version": "1.2.0",
-  "description": "Sauma local companion bridge & universal ACP daemon for iOS (Antigravity, Claude Code, Codex, Gemini CLI, OpenCode).",
+  "description": "Sauma local companion bridge & universal ACP daemon for iOS (Antigravity, Claude Code, Grok Bot, Codex, Gemini CLI, GitHub Copilot, OpenCode).",
   "type": "module",
   "license": "MIT",
+  "homepage": "https://sauma.si",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Jaquatech/sauma_app.git"
+  },
   "bin": {
     "sauma-bridge": "./server/src/index.mjs"
   },
   "files": [
     "server/src",
+    "plugin",
     "sidecar",
+    "scripts/install-sidecar.ps1",
+    "scripts/install-sidecar.sh",
+    "assets/icon.png",
     "README.md",
     "LICENSE"
   ],
