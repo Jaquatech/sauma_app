@@ -100,7 +100,7 @@ struct ConnectionSettingsSheet: View {
                 } header: {
                     Text("Manual Connection")
                 } footer: {
-                    Text("Away from home or office, use your Tailscale IP (http://100.x.y.z:8787) or Cloudflare Tunnel HTTPS URL.")
+                    Text("Away from home, use your Tailscale name from the bridge output (http://your-pc.tailnet-name.ts.net:8787). iOS blocks raw 100.x.y.z addresses. A Cloudflare Tunnel HTTPS URL also works.")
                 }
 
                 if let testStatusText {

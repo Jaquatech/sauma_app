@@ -47,6 +47,8 @@ public struct QRPairingTicket: Sendable, Equatable {
     public let fingerprint: String?
     public let name: String
     public let useTLS: Bool
+    /// Fallback hosts tried in order if `host` is unreachable (e.g. Tailscale MagicDNS name, Tailscale IP).
+    public let alternateHosts: [String]
 
     public init(
         host: String,
@@ -54,7 +56,8 @@ public struct QRPairingTicket: Sendable, Equatable {
         code: String,
         fingerprint: String? = nil,
         name: String = "Sauma Host",
-        useTLS: Bool = false
+        useTLS: Bool = false,
+        alternateHosts: [String] = []
     ) {
         self.host = host
         self.port = port
@@ -62,6 +65,7 @@ public struct QRPairingTicket: Sendable, Equatable {
         self.fingerprint = fingerprint
         self.name = name
         self.useTLS = useTLS
+        self.alternateHosts = alternateHosts
     }
 
     public var baseURL: String {

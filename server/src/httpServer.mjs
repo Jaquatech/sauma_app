@@ -3,6 +3,7 @@ import fs from "node:fs";
 import crypto from "node:crypto";
 import path from "node:path";
 import { getLanAddresses } from "./config.mjs";
+import { getCachedTailscaleStatus, buildPairingHosts } from "./tailscale.mjs";
 import { PairingManager } from "./pairing.mjs";
 import { renderQrTerminal, renderQrPng } from "./qr.mjs";
 import { SaumaSyncDB } from "./syncDb.mjs";
@@ -243,11 +244,12 @@ export function createBridgeServer({
           return;
         }
         const lanAddresses = getLanAddresses();
-        const primaryIp = lanAddresses[0]?.address || "127.0.0.1";
+        const pairingHosts = buildPairingHosts(lanAddresses, getCachedTailscaleStatus());
         const actualPort = server.address()?.port || config.port;
         const pairingUri = pairingManager.buildPairingUri({
-          host: primaryIp,
+          host: pairingHosts.primary,
           port: actualPort,
+          alternates: pairingHosts.alternates,
         });
         const png = renderQrPng(pairingUri, 6, 4);
         res.statusCode = 200;
@@ -269,11 +271,12 @@ export function createBridgeServer({
           return;
         }
         const lanAddresses = getLanAddresses();
-        const primaryIp = lanAddresses[0]?.address || "127.0.0.1";
+        const pairingHosts = buildPairingHosts(lanAddresses, getCachedTailscaleStatus());
         const actualPort = server.address()?.port || config.port;
         const pairingUri = pairingManager.buildPairingUri({
-          host: primaryIp,
+          host: pairingHosts.primary,
           port: actualPort,
+          alternates: pairingHosts.alternates,
         });
         const sidecarMode = Boolean(process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR);
         const modeLabel = sidecarMode
@@ -288,7 +291,10 @@ export function createBridgeServer({
               : "LAN";
             return `<li><code>http://${escapeHtml(addr.address)}:${actualPort}</code> <span class="tag">${tag}</span> <span class="iface">${escapeHtml(addr.interface)}</span></li>`;
           })
-          .join("\n");
+          .join("\n") +
+          (getCachedTailscaleStatus()?.dnsName && !lanAddresses.some((a) => a.address === getCachedTailscaleStatus().dnsName)
+            ? `\n<li><code>http://${escapeHtml(getCachedTailscaleStatus().dnsName)}:${actualPort}</code> <span class="tag">Tailscale</span> <span class="iface">MagicDNS</span></li>`
+            : "");
         const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -414,14 +420,28 @@ export function createBridgeServer({
       if (req.method === "GET" && pathname === "/api/pairing") {
         const addr = server.address();
         const port = typeof addr === "object" && addr ? addr.port : config.port;
+        const tailscale = getCachedTailscaleStatus();
         const lanUrls = getLanAddresses().map((info) => ({
           ...info,
           url: `http://${info.address}:${port}`,
         }));
-        const primaryHost = lanUrls[0]?.address || "127.0.0.1";
-        const primaryUrl = lanUrls[0]?.url || `http://localhost:${port}`;
+        if (tailscale?.dnsName && !lanUrls.some((u) => u.address === tailscale.dnsName)) {
+          lanUrls.push({
+            interface: "tailscale",
+            address: tailscale.dnsName,
+            isTailscale: true,
+            isVirtual: false,
+            url: `http://${tailscale.dnsName}:${port}`,
+          });
+        }
+        const pairingHosts = buildPairingHosts(getLanAddresses(), tailscale);
+        const primaryUrl = `http://${pairingHosts.primary}:${port}`;
         const activeCode = pairingManager.getActiveCode();
-        const pairingUri = pairingManager.buildPairingUri({ host: primaryHost, port });
+        const pairingUri = pairingManager.buildPairingUri({
+          host: pairingHosts.primary,
+          port,
+          alternates: pairingHosts.alternates,
+        });
         const directPairingUri = pairingManager.buildDirectPairingUri({ url: primaryUrl });
         sendJson(res, 200, {
           machineName: config.machineName,
