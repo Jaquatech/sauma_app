@@ -714,3 +714,28 @@ test("tailscale status parsing and pairing host selection", async () => {
   const onlyTs = ts.buildPairingHosts([], parsed);
   assert.equal(onlyTs.primary, "whitebox.tail23fcad.ts.net");
 });
+
+test("legacy bridge data migrates once and never overwrites the target", async () => {
+  const { migrateLegacyDataDir, defaultDataDir } = await import("../src/config.mjs");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "sauma-migrate-"));
+  const legacy = path.join(root, "legacy");
+  const target = path.join(root, "target");
+  fs.mkdirSync(path.join(legacy, "attachments"), { recursive: true });
+  fs.writeFileSync(path.join(legacy, "bridge-config.json"), '{"authToken":"old"}');
+  fs.writeFileSync(path.join(legacy, "sauma-sync.sqlite"), "db");
+  fs.writeFileSync(path.join(legacy, "attachments", "a.txt"), "x");
+
+  const copied = migrateLegacyDataDir(legacy, target);
+  assert.ok(copied.includes("bridge-config.json"));
+  assert.equal(fs.readFileSync(path.join(target, "bridge-config.json"), "utf8"), '{"authToken":"old"}');
+  assert.ok(fs.existsSync(path.join(target, "attachments", "a.txt")));
+
+  // Second run is a no-op, and an existing target config is kept.
+  fs.writeFileSync(path.join(target, "bridge-config.json"), '{"authToken":"new"}');
+  assert.deepEqual(migrateLegacyDataDir(legacy, target), []);
+  assert.equal(fs.readFileSync(path.join(target, "bridge-config.json"), "utf8"), '{"authToken":"new"}');
+
+  assert.ok(path.isAbsolute(defaultDataDir()));
+  assert.ok(!defaultDataDir().includes("_npx"));
+  fs.rmSync(root, { recursive: true, force: true });
+});
