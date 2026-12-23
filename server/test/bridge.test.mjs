@@ -739,3 +739,10 @@ test("legacy bridge data migrates once and never overwrites the target", async (
   assert.ok(!defaultDataDir().includes("_npx"));
   fs.rmSync(root, { recursive: true, force: true });
 });
+
+test("link-local 169.254.x is never treated as a Tailscale address", async () => {
+  const { isTailscaleIPv4 } = await import("../src/config.mjs");
+  assert.equal(isTailscaleIPv4("169.254.83.107"), false);
+  assert.equal(isTailscaleIPv4("100.82.225.111"), true);
+  assert.equal(isTailscaleIPv4("192.168.10.123"), false);
+});

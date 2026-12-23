@@ -149,6 +149,10 @@ export function loadConfig(overrides = {}) {
 const VIRTUAL_IFACE_RE =
   /vEthernet|WSL|Hyper-V|VMware|VirtualBox|Docker|Loopback|utun|awdl|llw|bridge/i;
 
+export function isTailscaleIPv4(address) {
+  return /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./.test(String(address || ""));
+}
+
 export function getLanAddresses() {
   const ifaces = os.networkInterfaces();
   const addresses = [];
@@ -156,10 +160,10 @@ export function getLanAddresses() {
     if (!list) continue;
     for (const info of list) {
       if (info.family !== "IPv4" || info.internal) continue;
-      const isTailscale =
-        /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./.test(info.address) ||
-        /tailscale/i.test(name);
+      // Tailscale uses 100.64.0.0/10. A Tailscale adapter with only a 169.254.x (link-local)
+      // address is not connected, so it must never be used as a Tailscale address.
       const isLinkLocal = /^169\.254\./.test(info.address);
+      const isTailscale = isTailscaleIPv4(info.address);
       const isVirtual = !isTailscale && (VIRTUAL_IFACE_RE.test(name) || isLinkLocal);
       const isPhysical = !isTailscale && !isVirtual;
 

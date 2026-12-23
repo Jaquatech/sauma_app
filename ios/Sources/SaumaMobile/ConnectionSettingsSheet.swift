@@ -63,6 +63,11 @@ struct ConnectionSettingsSheet: View {
                             for index in offsets {
                                 viewModel.removeProfile(viewModel.profiles[index])
                             }
+                            if viewModel.profiles.isEmpty {
+                                name = ""
+                                baseURL = ""
+                                authToken = ""
+                            }
                         }
                     }
                 }
