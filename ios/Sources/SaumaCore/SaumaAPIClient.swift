@@ -79,6 +79,20 @@ public actor SaumaAPIClient {
         self.decoder = JSONDecoder()
     }
 
+    /// Quick reachability check for one address, using the unauthenticated ping endpoint.
+    public static func isReachable(baseURL: String, timeout: TimeInterval = 3, session: URLSession = .shared) async -> Bool {
+        guard let url = URL(string: MachineProfile.normalizeBaseURL(baseURL) + "/api/ping") else { return false }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = timeout
+        do {
+            let (_, response) = try await session.data(for: req)
+            guard let http = response as? HTTPURLResponse else { return false }
+            return (200...299).contains(http.statusCode)
+        } catch {
+            return false
+        }
+    }
+
     public static func exchangePairingCode(
         ticket: QRPairingTicket,
         deviceName: String = "Sauma iPhone",
@@ -97,7 +111,8 @@ public actor SaumaAPIClient {
                 useTLS: ticket.useTLS
             )
             do {
-                return try await exchangeOnce(ticket: candidate, deviceName: deviceName, session: session)
+                let paired = try await exchangeOnce(ticket: candidate, deviceName: deviceName, session: session)
+                return withRoutes(paired, ticket: ticket)
             } catch let err as BridgeAPIError {
                 throw err
             } catch {
@@ -105,6 +120,19 @@ public actor SaumaAPIClient {
             }
         }
         throw firstError ?? BridgeAPIError.invalidURL(ticket.baseURL)
+    }
+
+    /// Keeps the LAN address as the base URL and records the Tailscale address for away-from-home use.
+    private static func withRoutes(_ profile: MachineProfile, ticket: QRPairingTicket) -> MachineProfile {
+        let scheme = ticket.useTLS ? "https" : "http"
+        func isTailnet(_ host: String) -> Bool {
+            host.hasSuffix(".ts.net") || host.hasPrefix("100.")
+        }
+        let tailnetHost = ([ticket.host] + ticket.alternateHosts).first(where: isTailnet)
+        var routed = profile
+        routed.baseURL = MachineProfile.normalizeBaseURL(ticket.baseURL)
+        routed.tailscaleURL = tailnetHost.map { "\(scheme)://\($0):\(ticket.port)" }
+        return routed
     }
 
     private static func exchangeOnce(

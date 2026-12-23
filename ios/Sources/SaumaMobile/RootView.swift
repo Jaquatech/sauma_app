@@ -347,7 +347,7 @@ public struct RootView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Circle()
-                            .fill(viewModel.serverStatus?.lsConnected == true ? Color.green : Color.orange)
+                            .fill(viewModel.statusIsHealthy ? Color.green : Color.orange)
                             .frame(width: 7, height: 7)
                         Text(topBarTitle)
                             .font(.subheadline.weight(.semibold))
@@ -606,7 +606,7 @@ public struct RootView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "cpu")
                                 .font(.caption)
-                            Text(viewModel.agentDisplayName(for: viewModel.selectedAgentId))
+                            Text(viewModel.agentLocationLabel(for: viewModel.selectedAgentId))
                                 .font(.subheadline.weight(.medium))
                                 .lineLimit(1)
                             Image(systemName: "chevron.down")

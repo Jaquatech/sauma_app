@@ -172,7 +172,7 @@ struct WorkspaceInspectorView: View {
                     }
                 }
             } else if isBusy {
-                ProgressView("Loading filesâ€¦")
+                ProgressView("Loading files…")
             }
         }
         #if os(iOS)
@@ -211,7 +211,7 @@ struct WorkspaceInspectorView: View {
                         }
 
                         if diff.files.isEmpty {
-                            Text("Working tree clean â€” no uncommitted changes.")
+                            Text("Working tree clean — no uncommitted changes.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .padding(.top, 12)
@@ -250,7 +250,7 @@ struct WorkspaceInspectorView: View {
                         }
                     }
                 } else if isBusy {
-                    ProgressView("Checking git diffâ€¦")
+                    ProgressView("Checking git diff…")
                         .frame(maxWidth: .infinity)
                         .padding(.top, 40)
                 }
@@ -272,7 +272,7 @@ struct WorkspaceInspectorView: View {
             }
 
             HStack(spacing: 8) {
-                TextField("Run command in projectâ€¦", text: $commandText)
+                TextField("Run command in project…", text: $commandText)
                     #if os(iOS)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()

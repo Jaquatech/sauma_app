@@ -123,7 +123,7 @@ struct SidebarDrawerView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(viewModel.serverStatus?.lsConnected == true ? Color.green : Color.orange)
+                            .fill(viewModel.statusIsHealthy ? Color.green : Color.orange)
                             .frame(width: 8, height: 8)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(viewModel.activeProfile?.name ?? "Connect Machine")
@@ -202,7 +202,7 @@ struct SidebarDrawerView: View {
                     Image(systemName: "cpu")
                         .font(.subheadline)
                         .foregroundStyle(ClaudeTheme.accent)
-                    Text(viewModel.agentDisplayName(for: viewModel.selectedAgentId))
+                    Text(viewModel.agentLocationLabel(for: viewModel.selectedAgentId))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
@@ -464,7 +464,7 @@ struct SidebarDrawerView: View {
                         .font(.subheadline.weight(isActive ? .semibold : .regular))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    Text(viewModel.agentDisplayName(for: conv.agentId))
+                    Text(viewModel.chatLocationTag(for: conv.agentId))
                         .font(.caption2)
                         .foregroundStyle(ClaudeTheme.accent.opacity(0.9))
                 }

@@ -7,6 +7,10 @@ public struct MachineProfile: Codable, Sendable, Identifiable, Equatable {
     public var authToken: String
     public var serverFingerprint: String?
     public var lastConnectedAt: Date?
+    /// Tailscale address (MagicDNS name or 100.x IP), used when away from the home network.
+    public var tailscaleURL: String?
+    /// Which address to use. Optional so profiles saved by older versions still decode.
+    public var routePreference: RoutePreference?
 
     public init(
         id: UUID = UUID(),
@@ -14,7 +18,9 @@ public struct MachineProfile: Codable, Sendable, Identifiable, Equatable {
         baseURL: String,
         authToken: String,
         serverFingerprint: String? = nil,
-        lastConnectedAt: Date? = nil
+        lastConnectedAt: Date? = nil,
+        tailscaleURL: String? = nil,
+        routePreference: RoutePreference? = nil
     ) {
         self.id = id
         self.name = name
@@ -22,6 +28,8 @@ public struct MachineProfile: Codable, Sendable, Identifiable, Equatable {
         self.authToken = authToken.trimmingCharacters(in: .whitespacesAndNewlines)
         self.serverFingerprint = serverFingerprint
         self.lastConnectedAt = lastConnectedAt
+        self.tailscaleURL = tailscaleURL.map { Self.normalizeBaseURL($0) }
+        self.routePreference = routePreference
     }
 
     public static func normalizeBaseURL(_ raw: String) -> String {
@@ -631,7 +639,7 @@ public struct AGSystemTelemetry: Codable, Sendable, Equatable {
 }
 
 public enum AppVersion {
-    public static let current = "1.2.0"
+    public static let current = "1.2.1"
     public static let publisher = "Jan Romppanen"
     public static let websiteURL = URL(string: "https://sauma.si")!
     public static let privacyPolicyURL = URL(string: "https://sauma.si/privacy")!
