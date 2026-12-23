@@ -503,6 +503,8 @@ struct TalkSendButton: View {
     @Binding var text: String
     let size: CGFloat
     let onSubmit: () -> Void
+    /// Focusing the hidden field is what opens the watch's text input and dictation.
+    @FocusState private var inputFocused: Bool
 
     var body: some View {
         ZStack {
@@ -515,10 +517,16 @@ struct TalkSendButton: View {
             TextField("", text: $text)
                 .labelsHidden()
                 .opacity(0.02)
+                .allowsHitTesting(false)
+                .focused($inputFocused)
                 .submitLabel(.send)
                 .onSubmit(onSubmit)
         }
         .frame(width: size, height: size)
+        .contentShape(Circle())
+        .onTapGesture {
+            inputFocused = true
+        }
         .animation(.easeInOut(duration: 0.25), value: size)
     }
 }
