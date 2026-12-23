@@ -11,6 +11,7 @@ public struct SaumaApp: App {
     public var body: some Scene {
         WindowGroup {
             RootView(viewModel: viewModel)
+                .task { WatchRelay.shared.start(viewModel: viewModel) }
         }
     }
 }
