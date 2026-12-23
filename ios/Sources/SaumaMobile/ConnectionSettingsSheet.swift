@@ -153,6 +153,16 @@ struct ConnectionSettingsSheet: View {
                         }
                     }
                     .disabled(isTesting || (testTargetID == nil && baseURL.trimmingCharacters(in: .whitespaces).isEmpty))
+                    if let testStatusText {
+                        Label(testStatusText, systemImage: "checkmark.seal.fill")
+                            .foregroundStyle(.green)
+                            .font(.subheadline)
+                    }
+                    if let testErrorText {
+                        Label(testErrorText, systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.red)
+                            .font(.subheadline)
+                    }
                 } header: {
                     Text("Test a Connection")
                 } footer: {
@@ -171,22 +181,6 @@ struct ConnectionSettingsSheet: View {
                     Text("What Runs Where")
                 } footer: {
                     Text(AgentLocations.note)
-                }
-
-                if let testStatusText {
-                    Section {
-                        Label(testStatusText, systemImage: "checkmark.seal.fill")
-                            .foregroundStyle(.green)
-                            .font(.subheadline)
-                    }
-                }
-
-                if let testErrorText {
-                    Section {
-                        Label(testErrorText, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
-                            .font(.subheadline)
-                    }
                 }
 
                 Section {

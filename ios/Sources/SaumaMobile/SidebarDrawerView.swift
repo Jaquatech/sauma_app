@@ -123,7 +123,7 @@ struct SidebarDrawerView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(viewModel.serverStatus?.lsConnected == true ? Color.green : Color.orange)
+                            .fill(viewModel.statusIsHealthy ? Color.green : Color.orange)
                             .frame(width: 8, height: 8)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(viewModel.activeProfile?.name ?? "Connect Machine")
