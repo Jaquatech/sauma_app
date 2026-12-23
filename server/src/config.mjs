@@ -6,14 +6,57 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = path.resolve(__dirname, "..", "..");
-export const DEFAULT_DATA_DIR = path.join(REPO_ROOT, "data");
+// Legacy location: inside the package itself. With `npx`, that is the npx cache, which gets wiped.
+export const LEGACY_DATA_DIR = path.join(REPO_ROOT, "data");
+
+/** Stable per-user data folder that survives npx cache cleanups and package upgrades. */
+export function defaultDataDir() {
+  if (process.platform === "win32") {
+    const base = process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local");
+    return path.join(base, "Sauma Bridge");
+  }
+  if (process.platform === "darwin") {
+    return path.join(os.homedir(), "Library", "Application Support", "Sauma Bridge");
+  }
+  const xdg = process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share");
+  return path.join(xdg, "sauma-bridge");
+}
+
+export const DEFAULT_DATA_DIR = defaultDataDir();
+
+/**
+ * Copies bridge data from the legacy package folder into the stable folder, once.
+ * Existing files in the target are never overwritten. Returns the list of copied entries.
+ */
+export function migrateLegacyDataDir(legacyDir, targetDir) {
+  const copied = [];
+  if (path.resolve(legacyDir) === path.resolve(targetDir)) return copied;
+  if (!fs.existsSync(path.join(legacyDir, "bridge-config.json"))) return copied;
+  if (fs.existsSync(path.join(targetDir, "bridge-config.json"))) return copied;
+  fs.mkdirSync(targetDir, { recursive: true });
+  for (const entry of fs.readdirSync(legacyDir)) {
+    const from = path.join(legacyDir, entry);
+    const to = path.join(targetDir, entry);
+    if (fs.existsSync(to)) continue;
+    fs.cpSync(from, to, { recursive: true, errorOnExist: false, force: false });
+    copied.push(entry);
+  }
+  return copied;
+}
 
 export function loadConfig(overrides = {}) {
+  const usingDefault = !(overrides.dataDir || process.env.SAUMA_DATA_DIR || process.env.AG_BRIDGE_DATA_DIR);
   const dataDir =
     overrides.dataDir ||
     process.env.SAUMA_DATA_DIR ||
     process.env.AG_BRIDGE_DATA_DIR ||
     DEFAULT_DATA_DIR;
+  if (usingDefault) {
+    const copied = migrateLegacyDataDir(LEGACY_DATA_DIR, dataDir);
+    if (copied.length > 0) {
+      console.log(` Migrated bridge data from ${LEGACY_DATA_DIR} to ${dataDir}`);
+    }
+  }
   const attachmentsDir = path.join(dataDir, "attachments");
   const configPath = path.join(dataDir, "bridge-config.json");
 
