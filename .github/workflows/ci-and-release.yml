@@ -4,10 +4,27 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 jobs:
+  # Runs on every push and PR. Cheap Linux runner, no macOS minutes.
+  server_tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Run sauma-bridge tests
+        run: npm test
+
+  # Build, archive and TestFlight upload. Only on a manual run or a v* tag, so fixes can be
+  # batched into one build instead of one macOS build per push.
   verify_and_build:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4

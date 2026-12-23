@@ -27,17 +27,36 @@ struct ConnectionSettingsSheet: View {
                                     Text(profile.baseURL)
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                    if let ts = profile.tailscaleURL {
+                                        Text("Tailscale: \(ts)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    viewModel.activateProfile(profile)
+                                    dismiss()
                                 }
                                 Spacer()
                                 if viewModel.activeProfile?.id == profile.id && !viewModel.isDemoMode {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundStyle(.green)
                                 }
-                            }
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                viewModel.activateProfile(profile)
-                                dismiss()
+                                Menu {
+                                    Picker("Route", selection: Binding(
+                                        get: { profile.routePreference ?? .auto },
+                                        set: { viewModel.setRoutePreference($0, for: profile) }
+                                    )) {
+                                        Text("Automatic").tag(RoutePreference.auto)
+                                        Text("Local IP").tag(RoutePreference.local)
+                                        Text(profile.tailscaleURL == nil ? "Tailscale (not set)" : "Tailscale")
+                                            .tag(RoutePreference.tailscale)
+                                    }
+                                } label: {
+                                    Image(systemName: "network")
+                                        .foregroundStyle(.secondary)
+                                }
                             }
                         }
                         .onDelete { offsets in
@@ -200,8 +219,8 @@ struct ConnectionSettingsSheet: View {
         defer { isTesting = false }
         do {
             let profile = try await viewModel.pairWithQRTicket(ticket)
-            testStatusText = "Paired with \(profile.name)!"
-            try? await Task.sleep(nanoseconds: 450_000_000)
+            testStatusText = "Paired with \(profile.name). Connecting…"
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
             dismiss()
         } catch {
             testStatusText = nil

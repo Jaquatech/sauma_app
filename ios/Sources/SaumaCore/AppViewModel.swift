@@ -353,14 +353,38 @@ public final class AppViewModel {
             isDemoMode = false
             demoSnapshots = [:]
         }
-        if let idx = profiles.firstIndex(where: { $0.id == profile.id }) {
-            profiles[idx] = profile
+        // Re-pairing the same computer updates its entry instead of adding a duplicate.
+        var matchIndex = profiles.firstIndex(where: { $0.id == profile.id })
+        if matchIndex == nil {
+            matchIndex = profiles.firstIndex(where: { existing in
+                if let fp = profile.serverFingerprint, !fp.isEmpty, existing.serverFingerprint == fp {
+                    return true
+                }
+                return existing.baseURL == profile.baseURL
+            })
+        }
+        var saved = profile
+        if let idx = matchIndex {
+            saved.id = profiles[idx].id
+            saved.routePreference = profile.routePreference ?? profiles[idx].routePreference
+            saved.tailscaleURL = profile.tailscaleURL ?? profiles[idx].tailscaleURL
+            profiles[idx] = saved
         } else {
-            profiles.append(profile)
+            profiles.append(saved)
         }
         store.saveProfiles(profiles)
         if activate {
-            activateProfile(profile)
+            activateProfile(saved)
+        }
+    }
+
+    public func setRoutePreference(_ preference: RoutePreference, for profile: MachineProfile) {
+        guard let idx = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+        profiles[idx].routePreference = preference
+        store.saveProfiles(profiles)
+        if activeProfile?.id == profile.id {
+            activeProfile = profiles[idx]
+            Task { await connectAndRefresh() }
         }
     }
 
@@ -413,13 +437,37 @@ public final class AppViewModel {
 
     public func connectAndRefresh() async {
         if isDemoMode { return }
-        guard let client = apiClient else {
+        guard let profile = activeProfile else {
             connectionError = "No computer configured yet."
             return
         }
         isConnecting = true
         connectionError = nil
         defer { isConnecting = false }
+
+        // Pick a route first. Probes are short, and if nothing answers we report at once
+        // instead of retrying for a long time.
+        let onCellular = await ConnectionRouter.isOnCellular()
+        let urls = ConnectionRouter.candidates(for: profile, onCellular: onCellular)
+        guard !urls.isEmpty else {
+            connectionError = onCellular
+                ? "You are on mobile data and no Tailscale address is saved for \(profile.name). Add one in Machines, or join Wi-Fi."
+                : "No address is saved for \(profile.name)."
+            return
+        }
+        var reachable: String?
+        for url in urls {
+            if await SaumaAPIClient.isReachable(baseURL: url) {
+                reachable = url
+                break
+            }
+        }
+        guard let base = reachable else {
+            connectionError = "Could not reach \(profile.name) at \(urls.joined(separator: " or ")). Make sure the computer is on and Tailscale is running on both devices."
+            return
+        }
+        let client = SaumaAPIClient(baseURL: base, authToken: profile.authToken)
+        apiClient = client
 
         do {
             let status = try await client.getStatus()

@@ -32,7 +32,7 @@ struct SplashDotsView: View {
                 VStack(spacing: 6) {
                     Text("Antigravity")
                         .font(.title2.bold())
-                    Text(errorMessage == nil ? "Connecting to \(machineName)â€¦" : "Could not reach \(machineName)")
+                    Text(errorMessage == nil ? "Connecting to \(machineName)…" : "Could not reach \(machineName)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
