@@ -12,6 +12,9 @@ struct ConnectionSettingsSheet: View {
     @State private var testStatusText: String?
     @State private var testErrorText: String?
     @State private var isTesting = false
+    /// Which saved computer to test. nil means the typed address in Manual Connection.
+    @State private var testTargetID: UUID?
+    @State private var testRoute: RoutePreference = .auto
     @State private var showQRScanner = false
 
     var body: some View {
@@ -127,6 +130,35 @@ struct ConnectionSettingsSheet: View {
                     Text("Away from home, use your Tailscale name from the bridge output (http://your-pc.tailnet-name.ts.net:8787). iOS blocks raw 100.x.y.z addresses. A Cloudflare Tunnel HTTPS URL also works.")
                 }
 
+                Section {
+                    Picker("Computer", selection: $testTargetID) {
+                        ForEach(viewModel.profiles) { profile in
+                            Text(profile.name).tag(Optional(profile.id))
+                        }
+                        Text("Typed address above").tag(Optional<UUID>.none)
+                    }
+                    Picker("Route", selection: $testRoute) {
+                        Text("Automatic").tag(RoutePreference.auto)
+                        Text("Local IP").tag(RoutePreference.local)
+                        Text("Tailscale").tag(RoutePreference.tailscale)
+                    }
+                    Button {
+                        Task { await testSelectedRoute() }
+                    } label: {
+                        HStack {
+                            if isTesting {
+                                ProgressView().padding(.trailing, 6)
+                            }
+                            Text(isTesting ? "Testing…" : "Test Selected Route")
+                        }
+                    }
+                    .disabled(isTesting || (testTargetID == nil && baseURL.trimmingCharacters(in: .whitespaces).isEmpty))
+                } header: {
+                    Text("Test a Connection")
+                } footer: {
+                    Text("Pick a saved computer and a route, then test it. Nothing is saved by this test.")
+                }
+
                 if let testStatusText {
                     Section {
                         Label(testStatusText, systemImage: "checkmark.seal.fill")
@@ -152,7 +184,7 @@ struct ConnectionSettingsSheet: View {
                                 ProgressView()
                                     .padding(.trailing, 6)
                             }
-                            Text(isTesting ? "Testing Connection…" : "Test & Save Computer")
+                            Text(isTesting ? "Saving…" : "Save Computer")
                                 .fontWeight(.semibold)
                         }
                         .frame(maxWidth: .infinity)
@@ -229,6 +261,41 @@ struct ConnectionSettingsSheet: View {
             dismiss()
         } catch {
             testStatusText = nil
+            testErrorText = ConnectionErrorText.friendly(error)
+        }
+    }
+
+    /// Tests exactly the chosen computer and route. Saves nothing.
+    private func testSelectedRoute() async {
+        isTesting = true
+        testErrorText = nil
+        testStatusText = nil
+        defer { isTesting = false }
+
+        let urls: [String]
+        let label: String
+        if let id = testTargetID, let profile = viewModel.profiles.first(where: { $0.id == id }) {
+            var choice = profile
+            choice.routePreference = testRoute
+            let onCellular = await ConnectionRouter.isOnCellular()
+            urls = ConnectionRouter.candidates(for: choice, onCellular: onCellular)
+            label = profile.name
+        } else {
+            urls = [MachineProfile.normalizeBaseURL(baseURL)]
+            label = "typed address"
+        }
+        guard !urls.isEmpty else {
+            testErrorText = "No \(testRoute == .tailscale ? "Tailscale" : "matching") address is saved for \(label)."
+            return
+        }
+        guard let reachable = await ConnectionRouter.firstReachable(urls) else {
+            testErrorText = "\(label) did not answer at \(urls.joined(separator: " or ")). Check that it is on and, for Tailscale, that Tailscale is running on both devices."
+            return
+        }
+        do {
+            let status = try await viewModel.testConnection(baseURL: reachable, authToken: authToken.isEmpty ? (viewModel.profiles.first(where: { $0.id == testTargetID })?.authToken ?? "") : authToken)
+            testStatusText = "Reached \(status.machineName) via \(reachable) (\(status.projectCount) projects)."
+        } catch {
             testErrorText = ConnectionErrorText.friendly(error)
         }
     }
