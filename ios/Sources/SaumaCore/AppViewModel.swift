@@ -360,7 +360,11 @@ public final class AppViewModel {
                 if let fp = profile.serverFingerprint, !fp.isEmpty, existing.serverFingerprint == fp {
                     return true
                 }
-                return existing.baseURL == profile.baseURL
+                if existing.baseURL == profile.baseURL {
+                    return true
+                }
+                // Same computer name re-saved with a different address (LAN vs Tailscale, typo fix).
+                return existing.name.caseInsensitiveCompare(profile.name) == .orderedSame
             })
         }
         var saved = profile

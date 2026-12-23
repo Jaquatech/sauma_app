@@ -229,7 +229,7 @@ struct ConnectionSettingsSheet: View {
             dismiss()
         } catch {
             testStatusText = nil
-            testErrorText = error.localizedDescription
+            testErrorText = ConnectionErrorText.friendly(error)
         }
     }
 
@@ -258,7 +258,7 @@ struct ConnectionSettingsSheet: View {
             try? await Task.sleep(nanoseconds: 450_000_000)
             dismiss()
         } catch {
-            testErrorText = error.localizedDescription
+            testErrorText = ConnectionErrorText.friendly(error)
         }
     }
 }

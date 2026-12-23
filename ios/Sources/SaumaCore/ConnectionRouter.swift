@@ -50,3 +50,22 @@ public enum ConnectionRouter {
         #endif
     }
 }
+
+/// Turns a raw network error into a message that says what to check.
+public enum ConnectionErrorText {
+    public static func friendly(_ error: Error) -> String {
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .notConnectedToInternet:
+                return "This phone has no route to the computer. On Wi-Fi, allow Local Network for Sauma in Settings > Privacy & Security > Local Network. Away from home, turn on Tailscale on this phone."
+            case .timedOut, .cannotConnectToHost, .cannotFindHost, .networkConnectionLost:
+                return "The computer did not answer. Check that it is on, the bridge is running, and Tailscale is on for both devices if you are away from home."
+            case .appTransportSecurityRequiresSecureConnection:
+                return "iOS blocked this address (plain HTTP). Use the Tailscale name, for example http://your-pc.tailnet-name.ts.net:8787."
+            default:
+                break
+            }
+        }
+        return error.localizedDescription
+    }
+}
