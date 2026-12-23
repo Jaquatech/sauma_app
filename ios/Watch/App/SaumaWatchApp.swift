@@ -157,6 +157,12 @@ final class WatchModel {
         rate = min(0.6, max(0.3, ((rate + delta) * 100).rounded() / 100))
     }
 
+    /// One-tap preset: sets pitch and speed. Speed is a percentage of the system default rate.
+    func applyPreset(pitch newPitch: Float, speedPercent: Float) {
+        pitch = newPitch
+        rate = AVSpeechUtteranceDefaultSpeechRate * speedPercent / 100
+    }
+
     /// Reads text with the watch's voice settings.
     func speak(_ text: String) {
         Speaker.say(text, volume: speechVolume, voiceId: voiceId, pitch: pitch, rate: rate)
@@ -507,6 +513,12 @@ struct SettingsView: View {
                         Text(voice.name).tag(voice.identifier as String?)
                     }
                 }
+            }
+            Section("Presets") {
+                Button("Default") { m.applyPreset(pitch: 1.0, speedPercent: 100) }
+                Button("Warm") { m.applyPreset(pitch: 1.1, speedPercent: 90) }
+                Button("Bubbly") { m.applyPreset(pitch: 1.3, speedPercent: 105) }
+                Button("Calm") { m.applyPreset(pitch: 0.9, speedPercent: 85) }
             }
             Section("Sound") {
                 stepRow("Volume", "\(Int(m.speechVolume * 100))%",
