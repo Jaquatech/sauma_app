@@ -225,7 +225,7 @@ struct ChatDetailView: View {
                 }
             }
 
-            TextField("Reply to \(viewModel.agentDisplayName(for: conversation?.agentId))…", text: $viewModel.draftPrompt, axis: .vertical)
+            TextField("Reply to \(viewModel.agentDisplayName(for: conversation?.agentId)) (local on \(viewModel.activeProfile?.name ?? "this computer"))…", text: $viewModel.draftPrompt, axis: .vertical)
                 .lineLimit(2...6)
                 .font(.body)
                 .focused($isComposerFocused)

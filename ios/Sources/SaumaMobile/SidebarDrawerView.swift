@@ -464,7 +464,7 @@ struct SidebarDrawerView: View {
                         .font(.subheadline.weight(isActive ? .semibold : .regular))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
-                    Text(viewModel.agentDisplayName(for: conv.agentId))
+                    Text(viewModel.chatLocationTag(for: conv.agentId))
                         .font(.caption2)
                         .foregroundStyle(ClaudeTheme.accent.opacity(0.9))
                 }

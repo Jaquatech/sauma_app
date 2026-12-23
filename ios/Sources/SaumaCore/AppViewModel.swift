@@ -141,6 +141,13 @@ public final class AppViewModel {
         return "\(name) · runs locally on \(host)\(transport)"
     }
 
+    /// Short tag for a chat list row or chat header, e.g. "Claude Code · local on WHITEBOX".
+    public func chatLocationTag(for agentId: String?) -> String {
+        let name = agentDisplayName(for: agentId)
+        if isDemoMode { return "\(name) · demo" }
+        return "\(name) · local on \(activeProfile?.name ?? "this computer")"
+    }
+
     public func agentDisplayName(for agentId: String?) -> String {
         guard let agentId, !agentId.isEmpty else { return "Agent" }
         if let match = agents.first(where: { $0.id == agentId }) {
