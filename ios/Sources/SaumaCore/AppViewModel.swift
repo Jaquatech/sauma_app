@@ -131,6 +131,16 @@ public final class AppViewModel {
         return installed.isEmpty ? agents : installed
     }
 
+    /// Says where an agent runs, so it is not confused with a cloud chat, e.g.
+    /// "Claude Code · runs locally on WHITEBOX via ACP".
+    public func agentLocationLabel(for agentId: String?) -> String {
+        let name = agentDisplayName(for: agentId)
+        if isDemoMode { return "\(name) · demo" }
+        let host = activeProfile?.name ?? "this computer"
+        let transport = agentId == "claude-code" ? " via ACP" : ""
+        return "\(name) · runs locally on \(host)\(transport)"
+    }
+
     public func agentDisplayName(for agentId: String?) -> String {
         guard let agentId, !agentId.isEmpty else { return "Agent" }
         if let match = agents.first(where: { $0.id == agentId }) {

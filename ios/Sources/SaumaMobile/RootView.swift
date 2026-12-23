@@ -606,7 +606,7 @@ public struct RootView: View {
                         HStack(spacing: 6) {
                             Image(systemName: "cpu")
                                 .font(.caption)
-                            Text(viewModel.agentDisplayName(for: viewModel.selectedAgentId))
+                            Text(viewModel.agentLocationLabel(for: viewModel.selectedAgentId))
                                 .font(.subheadline.weight(.medium))
                                 .lineLimit(1)
                             Image(systemName: "chevron.down")

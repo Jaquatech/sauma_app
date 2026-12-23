@@ -202,7 +202,7 @@ struct SidebarDrawerView: View {
                     Image(systemName: "cpu")
                         .font(.subheadline)
                         .foregroundStyle(ClaudeTheme.accent)
-                    Text(viewModel.agentDisplayName(for: viewModel.selectedAgentId))
+                    Text(viewModel.agentLocationLabel(for: viewModel.selectedAgentId))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
