@@ -371,7 +371,12 @@ struct ChatView: View {
                         Task { await m.send() }
                     } label: {
                         Image(systemName: "paperplane.fill")
+                            .font(.title3)
+                            .frame(width: 44, height: 44)
+                            .background(Circle().fill(Color.blue))
+                            .foregroundStyle(.white)
                     }
+                    .buttonStyle(.plain)
                     .disabled(m.isSending)
                 }
             }
