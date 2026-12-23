@@ -518,10 +518,7 @@ struct TalkSendButton: View {
     let onSend: () -> Void
 
     var body: some View {
-        TextFieldLink(prompt: Text("Message"), onSubmit: { value in
-            text = value
-            onSend()
-        }) {
+        TextFieldLink(prompt: Text("Message"), label: {
             ZStack {
                 Circle()
                     .fill(Color.blue)
@@ -530,7 +527,10 @@ struct TalkSendButton: View {
                     .foregroundStyle(.white)
             }
             .frame(width: size, height: size)
-        }
+        }, onSubmit: { value in
+            text = value
+            onSend()
+        })
         .buttonStyle(.plain)
         .animation(.easeInOut(duration: 0.25), value: size)
     }
