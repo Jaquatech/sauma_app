@@ -281,6 +281,7 @@ struct SetupView: View {
                         Text(agent.name).tag(Optional(agent.id))
                     }
                 }
+                .labelsHidden()
             }
             Section("Project") {
                 Picker("Project", selection: $m.selectedProjectId) {
@@ -288,6 +289,7 @@ struct SetupView: View {
                         Text(project.name).tag(Optional(project.id))
                     }
                 }
+                .labelsHidden()
             }
             Section {
                 NavigationLink {
