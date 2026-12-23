@@ -562,6 +562,14 @@ struct SettingsView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+            Section("About") {
+                HStack {
+                    Text("Version")
+                    Spacer()
+                    Text(appVersion)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
         .navigationTitle("Settings")
     }
@@ -579,6 +587,14 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    /// Marketing version and build number, for example "1.2.1 (60)".
+    private var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info?["CFBundleVersion"] as? String ?? "?"
+        return "\(short) (\(build))"
     }
 
     /// Minus and plus buttons instead of a slider, which is hard to use on the watch.
