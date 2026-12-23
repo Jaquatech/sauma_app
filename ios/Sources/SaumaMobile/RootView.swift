@@ -347,7 +347,7 @@ public struct RootView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Circle()
-                            .fill(viewModel.serverStatus?.lsConnected == true ? Color.green : Color.orange)
+                            .fill(viewModel.statusIsHealthy ? Color.green : Color.orange)
                             .frame(width: 7, height: 7)
                         Text(topBarTitle)
                             .font(.subheadline.weight(.semibold))

@@ -14,6 +14,13 @@ public final class AppViewModel {
 
     // Multi-agent (ACP + Antigravity Desktop) state
     public var agents: [AGAgentInfo] = []
+    /// Green when the bridge answers and the selected agent can run. The Antigravity language
+    /// server only matters when Antigravity is the selected agent.
+    public var statusIsHealthy: Bool {
+        guard serverStatus != nil, connectionError == nil else { return false }
+        return selectedAgentId != "antigravity-desktop" || serverStatus?.lsConnected == true
+    }
+
     public var selectedAgentId: String = "antigravity-desktop" {
         didSet { UserDefaults.standard.set(selectedAgentId, forKey: "sauma.pref.selectedAgentId") }
     }
