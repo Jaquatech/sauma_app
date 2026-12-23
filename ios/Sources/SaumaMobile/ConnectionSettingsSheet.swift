@@ -159,6 +159,20 @@ struct ConnectionSettingsSheet: View {
                     Text("Pick a saved computer and a route, then test it. Nothing is saved by this test.")
                 }
 
+                Section {
+                    ForEach(AgentLocations.all) { entry in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(entry.name).font(.subheadline.weight(.semibold))
+                            Text(entry.summary).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                } header: {
+                    Text("What Runs Where")
+                } footer: {
+                    Text(AgentLocations.note)
+                }
+
                 if let testStatusText {
                     Section {
                         Label(testStatusText, systemImage: "checkmark.seal.fill")
