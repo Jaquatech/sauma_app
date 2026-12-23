@@ -354,6 +354,7 @@ struct ChatView: View {
                 }
             } else {
                 Spacer()
+                MicButton(text: $m.draft, size: 84)
             }
 
             if let status = m.status {
@@ -362,28 +363,45 @@ struct ChatView: View {
                     .foregroundStyle(.secondary)
             }
 
-            // Dictated or typed text waits here for review before it is sent.
+            // Dictated text waits here as plain text, so you can check it before send.
             if !m.draft.isEmpty {
-                HStack {
-                    Text(m.draft)
-                        .font(.footnote)
-                        .lineLimit(2)
-                    Spacer()
-                    Button {
-                        Task { await m.send() }
-                    } label: {
-                        Image(systemName: "paperplane.fill")
-                            .font(.title3)
-                            .frame(width: 44, height: 44)
-                            .background(Circle().fill(Color.blue))
-                            .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(m.isSending)
-                }
+                Text(m.draft)
+                    .font(.footnote)
+                    .lineLimit(2)
             }
 
-            MicButton(text: $m.draft, size: hasChat ? 44 : 84)
+            HStack(spacing: 12) {
+                // Mute toggle: the label says whether replies are read aloud.
+                Button {
+                    m.toggleSpeech()
+                } label: {
+                    VStack(spacing: 1) {
+                        Image(systemName: m.speakReplies ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                            .font(.body)
+                        Text(m.speakReplies ? "Aloud on" : "Aloud off")
+                            .font(.caption2)
+                    }
+                    .frame(width: 60, height: 44)
+                    .background(Capsule().fill(Color.gray.opacity(0.3)))
+                }
+                .buttonStyle(.plain)
+
+                if hasChat {
+                    MicButton(text: $m.draft, size: 52)
+                }
+
+                Button {
+                    Task { await m.send() }
+                } label: {
+                    Image(systemName: "paperplane.fill")
+                        .font(.title3)
+                        .frame(width: 52, height: 44)
+                        .background(Capsule().fill(Color.blue))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .disabled(m.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || m.isSending)
+            }
         }
         .navigationTitle(m.selectedProjectName)
         .toolbar {
