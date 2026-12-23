@@ -125,6 +125,11 @@ final class WatchModel {
         return nil
     }
 
+    /// Volume steps of 10%, kept between 10% and 100%.
+    func changeVolume(by step: Float) {
+        speechVolume = min(1.0, max(0.1, (speechVolume + step * 10).rounded() / 10))
+    }
+
     func playLastReply() {
         guard let last = messages.last(where: { !$0.isUser }) else { return }
         Speaker.say(last.text, volume: speechVolume)
@@ -438,10 +443,33 @@ struct SettingsView: View {
         List {
             Section("Replies") {
                 Toggle("Read replies aloud", isOn: $m.speakReplies)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text("Voice volume \(Int(m.speechVolume * 100))%")
                         .font(.footnote)
-                    Slider(value: $m.speechVolume, in: 0.1...1.0, step: 0.1)
+                    HStack {
+                        Button {
+                            m.changeVolume(by: -0.1)
+                        } label: {
+                            Image(systemName: "speaker.minus.fill")
+                                .frame(width: 56, height: 40)
+                                .background(Capsule().fill(Color.gray.opacity(0.3)))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(m.speechVolume <= 0.1 + 0.001)
+
+                        Spacer()
+
+                        Button {
+                            m.changeVolume(by: 0.1)
+                        } label: {
+                            Image(systemName: "speaker.plus.fill")
+                                .frame(width: 56, height: 40)
+                                .background(Capsule().fill(Color.blue))
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(m.speechVolume >= 1.0 - 0.001)
+                    }
                 }
                 Button("Play last reply") {
                     m.playLastReply()
