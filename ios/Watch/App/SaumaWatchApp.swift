@@ -97,6 +97,10 @@ final class WatchModel {
     var draft = ""
     var status: String?
     var speakReplies = true
+    /// Speech loudness, 10% to 100%. This only scales speech under the watch's own volume (Digital Crown).
+    var speechVolume: Float = 1.0 {
+        didSet { defaults.set(Double(speechVolume), forKey: "speechVolume") }
+    }
     /// Voice identifier from the watch's own installed voices; nil uses the system default.
     var voiceId: String? {
         didSet { defaults.set(voiceId, forKey: "voiceId") }
@@ -114,6 +118,9 @@ final class WatchModel {
         selectedAgentId = defaults.string(forKey: "agentId")
         selectedProjectId = defaults.string(forKey: "projectId")
         voiceId = defaults.string(forKey: "voiceId")
+        if defaults.object(forKey: "speechVolume") != nil {
+            speechVolume = Float(defaults.double(forKey: "speechVolume"))
+        }
         if defaults.object(forKey: "pitch") != nil {
             pitch = Float(defaults.double(forKey: "pitch"))
         }
@@ -135,6 +142,11 @@ final class WatchModel {
             return body.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
         }
         return nil
+    }
+
+    /// Speech loudness in steps of 10%, kept between 10% and 100%. `delta` is +0.1 or -0.1.
+    func changeVolume(by delta: Float) {
+        speechVolume = min(1.0, max(0.1, ((speechVolume + delta) * 10).rounded() / 10))
     }
 
     /// Pitch in steps of 0.1, kept between 0.5 and 2.0. `delta` is +0.1 or -0.1.
@@ -164,7 +176,7 @@ final class WatchModel {
 
     /// Reads text with the watch's voice settings.
     func speak(_ text: String) {
-        Speaker.say(text, voiceId: voiceId, pitch: pitch, rate: rate)
+        Speaker.say(text, volume: speechVolume, voiceId: voiceId, pitch: pitch, rate: rate)
     }
 
     func playLastReply() {
@@ -327,7 +339,7 @@ enum Speaker {
         return "\(voice.name) · \(language) · \(quality)"
     }
 
-    static func say(_ raw: String, voiceId: String?, pitch: Float, rate: Float) {
+    static func say(_ raw: String, volume: Float, voiceId: String?, pitch: Float, rate: Float) {
         let cleaned = raw.replacingOccurrences(of: "[*_`#>]", with: "", options: .regularExpression)
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
@@ -335,6 +347,7 @@ enum Speaker {
         let utterance = AVSpeechUtterance(string: String(cleaned.prefix(1500)))
         utterance.voice = voiceId.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
             ?? AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
+        utterance.volume = volume
         utterance.pitchMultiplier = pitch
         utterance.rate = rate
         synthesizer.speak(utterance)
@@ -497,36 +510,28 @@ struct ChatView: View {
     }
 }
 
-/// One big round plane button. Tapping it opens the watch's dictation, keyboard or Scribble
-/// through a transparent text field; confirming there calls onSubmit, which sends.
+/// One big round plane button. Tapping it opens the watch's own text input and dictation
+/// (TextFieldLink). Confirming there sends the message.
 struct TalkSendButton: View {
     @Binding var text: String
     let size: CGFloat
-    let onSubmit: () -> Void
-    /// Focusing the hidden field is what opens the watch's text input and dictation.
-    @FocusState private var inputFocused: Bool
+    let onSend: () -> Void
 
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(Color.blue)
-            Image(systemName: "paperplane.fill")
-                .font(.system(size: size * 0.36))
-                .foregroundStyle(.white)
-                .allowsHitTesting(false)
-            TextField("", text: $text)
-                .labelsHidden()
-                .opacity(0.02)
-                .allowsHitTesting(false)
-                .focused($inputFocused)
-                .submitLabel(.send)
-                .onSubmit(onSubmit)
+        TextFieldLink(prompt: Text("Message"), onSubmit: { value in
+            text = value
+            onSend()
+        }) {
+            ZStack {
+                Circle()
+                    .fill(Color.blue)
+                Image(systemName: "paperplane.fill")
+                    .font(.system(size: size * 0.36))
+                    .foregroundStyle(.white)
+            }
+            .frame(width: size, height: size)
         }
-        .frame(width: size, height: size)
-        .contentShape(Circle())
-        .onTapGesture {
-            inputFocused = true
-        }
+        .buttonStyle(.plain)
         .animation(.easeInOut(duration: 0.25), value: size)
     }
 }
@@ -562,11 +567,13 @@ struct SettingsView: View {
                 presetButton("Calm", m, pitch: 0.9, speed: 85)
             }
             Section("Sound") {
+                stepRow("Speech loudness", "\(Int(m.speechVolume * 100))%",
+                        minus: { m.changeVolume(by: -0.1) }, plus: { m.changeVolume(by: 0.1) })
                 stepRow("Pitch", String(format: "%.1f", m.pitch),
                         minus: { m.changePitch(by: -0.1) }, plus: { m.changePitch(by: 0.1) })
                 stepRow("Speed", "\(m.speedPercent)%",
                         minus: { m.changeRate(by: -5) }, plus: { m.changeRate(by: 5) })
-                Text("Loudness follows the watch volume. Turn the Digital Crown while a reply is speaking.")
+                Text("Speech loudness scales the watch volume, so the Digital Crown still sets the overall level.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
