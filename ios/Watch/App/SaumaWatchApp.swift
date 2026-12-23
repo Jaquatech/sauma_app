@@ -97,10 +97,6 @@ final class WatchModel {
     var draft = ""
     var status: String?
     var speakReplies = true
-    /// In-app voice volume (0.1 to 1.0), because the watch's own volume buttons are hard to reach here.
-    var speechVolume: Float = 1.0 {
-        didSet { defaults.set(Double(speechVolume), forKey: "speechVolume") }
-    }
     /// Voice identifier from the watch's own installed voices; nil uses the system default.
     var voiceId: String? {
         didSet { defaults.set(voiceId, forKey: "voiceId") }
@@ -117,9 +113,6 @@ final class WatchModel {
     init() {
         selectedAgentId = defaults.string(forKey: "agentId")
         selectedProjectId = defaults.string(forKey: "projectId")
-        if defaults.object(forKey: "speechVolume") != nil {
-            speechVolume = Float(defaults.double(forKey: "speechVolume"))
-        }
         voiceId = defaults.string(forKey: "voiceId")
         if defaults.object(forKey: "pitch") != nil {
             pitch = Float(defaults.double(forKey: "pitch"))
@@ -144,20 +137,20 @@ final class WatchModel {
         return nil
     }
 
-    /// Volume in steps of 10%, kept between 10% and 100%. `delta` is +0.1 or -0.1.
-    func changeVolume(by delta: Float) {
-        speechVolume = min(1.0, max(0.1, ((speechVolume + delta) * 10).rounded() / 10))
-    }
-
     /// Pitch in steps of 0.1, kept between 0.5 and 2.0. `delta` is +0.1 or -0.1.
     func changePitch(by delta: Float) {
         pitch = min(2.0, max(0.5, ((pitch + delta) * 10).rounded() / 10))
         activePreset = nil
     }
 
-    /// Speed in steps of 0.05, kept between 0.3 and 0.6. `delta` is +0.05 or -0.05.
-    func changeRate(by delta: Float) {
-        rate = min(0.6, max(0.3, ((rate + delta) * 100).rounded() / 100))
+    /// Speed as a percentage of the system default rate, in steps of 5%, kept between 60% and 120%.
+    var speedPercent: Int {
+        Int((rate / AVSpeechUtteranceDefaultSpeechRate * 100).rounded())
+    }
+
+    func changeRate(by deltaPercent: Int) {
+        let percent = min(120, max(60, speedPercent + deltaPercent))
+        rate = AVSpeechUtteranceDefaultSpeechRate * Float(percent) / 100
         activePreset = nil
     }
 
@@ -171,7 +164,7 @@ final class WatchModel {
 
     /// Reads text with the watch's voice settings.
     func speak(_ text: String) {
-        Speaker.say(text, volume: speechVolume, voiceId: voiceId, pitch: pitch, rate: rate)
+        Speaker.say(text, voiceId: voiceId, pitch: pitch, rate: rate)
     }
 
     func playLastReply() {
@@ -313,7 +306,7 @@ enum Speaker {
         return (matching.isEmpty ? all : matching).sorted { $0.name < $1.name }
     }
 
-    static func say(_ raw: String, volume: Float, voiceId: String?, pitch: Float, rate: Float) {
+    static func say(_ raw: String, voiceId: String?, pitch: Float, rate: Float) {
         let cleaned = raw.replacingOccurrences(of: "[*_`#>]", with: "", options: .regularExpression)
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
@@ -321,7 +314,6 @@ enum Speaker {
         let utterance = AVSpeechUtterance(string: String(cleaned.prefix(1500)))
         utterance.voice = voiceId.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
             ?? AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
-        utterance.volume = volume
         utterance.pitchMultiplier = pitch
         utterance.rate = rate
         synthesizer.speak(utterance)
@@ -541,12 +533,13 @@ struct SettingsView: View {
                 presetButton("Calm", m, pitch: 0.9, speed: 85)
             }
             Section("Sound") {
-                stepRow("Volume", "\(Int(m.speechVolume * 100))%",
-                        minus: { m.changeVolume(by: -0.1) }, plus: { m.changeVolume(by: 0.1) })
                 stepRow("Pitch", String(format: "%.1f", m.pitch),
                         minus: { m.changePitch(by: -0.1) }, plus: { m.changePitch(by: 0.1) })
-                stepRow("Speed", String(format: "%.2f", m.rate),
-                        minus: { m.changeRate(by: -0.05) }, plus: { m.changeRate(by: 0.05) })
+                stepRow("Speed", "\(m.speedPercent)%",
+                        minus: { m.changeRate(by: -5) }, plus: { m.changeRate(by: 5) })
+                Text("Loudness follows the watch volume. Turn the Digital Crown while a reply is speaking.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
         }
         .navigationTitle("Settings")
