@@ -354,7 +354,6 @@ struct ChatView: View {
                 }
             } else {
                 Spacer()
-                MicButton(text: $m.draft, size: 84)
             }
 
             if let status = m.status {
@@ -363,14 +362,7 @@ struct ChatView: View {
                     .foregroundStyle(.secondary)
             }
 
-            // Dictated text waits here as plain text, so you can check it before send.
-            if !m.draft.isEmpty {
-                Text(m.draft)
-                    .font(.footnote)
-                    .lineLimit(2)
-            }
-
-            HStack(spacing: 12) {
+            HStack(spacing: 14) {
                 // Mute toggle: the label says whether replies are read aloud.
                 Button {
                     m.toggleSpeech()
@@ -386,21 +378,10 @@ struct ChatView: View {
                 }
                 .buttonStyle(.plain)
 
-                if hasChat {
-                    MicButton(text: $m.draft, size: 52)
-                }
-
-                Button {
+                // Tapping the plane opens watch dictation. Confirming there sends the message.
+                TalkSendButton(text: $m.draft, size: hasChat ? 56 : 84) {
                     Task { await m.send() }
-                } label: {
-                    Image(systemName: "paperplane.fill")
-                        .font(.title3)
-                        .frame(width: 52, height: 44)
-                        .background(Capsule().fill(Color.blue))
-                        .foregroundStyle(.white)
                 }
-                .buttonStyle(.plain)
-                .disabled(m.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || m.isSending)
             }
         }
         .navigationTitle(m.selectedProjectName)
@@ -424,23 +405,25 @@ struct ChatView: View {
     }
 }
 
-/// Big centered mic when the chat is empty, smaller once messages fill the screen.
-/// Tapping it opens the watch's dictation, keyboard or Scribble through a transparent text field.
-struct MicButton: View {
+/// One big round plane button. Tapping it opens the watch's dictation, keyboard or Scribble
+/// through a transparent text field; confirming there calls onSubmit, which sends.
+struct TalkSendButton: View {
     @Binding var text: String
     let size: CGFloat
+    let onSubmit: () -> Void
 
     var body: some View {
         ZStack {
             Circle()
                 .fill(Color.blue)
-            Image(systemName: "mic.fill")
-                .font(.system(size: size * 0.38))
+            Image(systemName: "paperplane.fill")
+                .font(.system(size: size * 0.36))
                 .foregroundStyle(.white)
                 .allowsHitTesting(false)
             TextField("", text: $text)
                 .labelsHidden()
                 .opacity(0.02)
+                .onSubmit(onSubmit)
         }
         .frame(width: size, height: size)
         .animation(.easeInOut(duration: 0.25), value: size)
