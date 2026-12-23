@@ -639,7 +639,7 @@ public struct AGSystemTelemetry: Codable, Sendable, Equatable {
 }
 
 public enum AppVersion {
-    public static let current = "1.2.0"
+    public static let current = "1.2.1"
     public static let publisher = "Jan Romppanen"
     public static let websiteURL = URL(string: "https://sauma.si")!
     public static let privacyPolicyURL = URL(string: "https://sauma.si/privacy")!
