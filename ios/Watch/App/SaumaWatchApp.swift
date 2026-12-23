@@ -101,12 +101,29 @@ final class WatchModel {
     var speechVolume: Float = 1.0 {
         didSet { defaults.set(Double(speechVolume), forKey: "speechVolume") }
     }
+    /// Voice identifier from the watch's own installed voices; nil uses the system default.
+    var voiceId: String? {
+        didSet { defaults.set(voiceId, forKey: "voiceId") }
+    }
+    var pitch: Float = 1.0 {
+        didSet { defaults.set(Double(pitch), forKey: "pitch") }
+    }
+    var rate: Float = AVSpeechUtteranceDefaultSpeechRate {
+        didSet { defaults.set(Double(rate), forKey: "rate") }
+    }
 
     init() {
         selectedAgentId = defaults.string(forKey: "agentId")
         selectedProjectId = defaults.string(forKey: "projectId")
         if defaults.object(forKey: "speechVolume") != nil {
             speechVolume = Float(defaults.double(forKey: "speechVolume"))
+        }
+        voiceId = defaults.string(forKey: "voiceId")
+        if defaults.object(forKey: "pitch") != nil {
+            pitch = Float(defaults.double(forKey: "pitch"))
+        }
+        if defaults.object(forKey: "rate") != nil {
+            rate = Float(defaults.double(forKey: "rate"))
         }
     }
 
@@ -125,14 +142,33 @@ final class WatchModel {
         return nil
     }
 
-    /// Volume steps of 10%, kept between 10% and 100%.
-    func changeVolume(by step: Float) {
-        speechVolume = min(1.0, max(0.1, (speechVolume + step * 10).rounded() / 10))
+    /// Volume in steps of 10%, kept between 10% and 100%. `delta` is +0.1 or -0.1.
+    func changeVolume(by delta: Float) {
+        speechVolume = min(1.0, max(0.1, ((speechVolume + delta) * 10).rounded() / 10))
+    }
+
+    /// Pitch in steps of 0.1, kept between 0.5 and 2.0. `delta` is +0.1 or -0.1.
+    func changePitch(by delta: Float) {
+        pitch = min(2.0, max(0.5, ((pitch + delta) * 10).rounded() / 10))
+    }
+
+    /// Speed in steps of 0.05, kept between 0.3 and 0.6. `delta` is +0.05 or -0.05.
+    func changeRate(by delta: Float) {
+        rate = min(0.6, max(0.3, ((rate + delta) * 100).rounded() / 100))
+    }
+
+    /// Reads text with the watch's voice settings.
+    func speak(_ text: String) {
+        Speaker.say(text, volume: speechVolume, voiceId: voiceId, pitch: pitch, rate: rate)
     }
 
     func playLastReply() {
         guard let last = messages.last(where: { !$0.isUser }) else { return }
-        Speaker.say(last.text, volume: speechVolume)
+        speak(last.text)
+    }
+
+    func playSample() {
+        speak("Hi, this is Sauma. This is how I sound.")
     }
 
     var visibleProjects: [WatchProject] {
@@ -231,7 +267,7 @@ final class WatchModel {
                last.isComplete,
                last.id != previousLastId {
                 status = nil
-                if speakReplies { Speaker.say(last.text, volume: speechVolume) }
+                if speakReplies { speak(last.text) }
                 return
             }
         }
@@ -256,14 +292,26 @@ final class WatchModel {
 enum Speaker {
     private static let synthesizer = AVSpeechSynthesizer()
 
-    static func say(_ raw: String, volume: Float) {
+    /// Voices installed on this watch for the current language, or all voices when none match.
+    static func availableVoices() -> [AVSpeechSynthesisVoice] {
+        let language = AVSpeechSynthesisVoice.currentLanguageCode()
+            .split(separator: "-").first.map(String.init) ?? "en"
+        let all = AVSpeechSynthesisVoice.speechVoices()
+        let matching = all.filter { $0.language.hasPrefix(language) }
+        return (matching.isEmpty ? all : matching).sorted { $0.name < $1.name }
+    }
+
+    static func say(_ raw: String, volume: Float, voiceId: String?, pitch: Float, rate: Float) {
         let cleaned = raw.replacingOccurrences(of: "[*_`#>]", with: "", options: .regularExpression)
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }
         let utterance = AVSpeechUtterance(string: String(cleaned.prefix(1500)))
-        utterance.voice = AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
+        utterance.voice = voiceId.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
+            ?? AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
         utterance.volume = volume
+        utterance.pitchMultiplier = pitch
+        utterance.rate = rate
         synthesizer.speak(utterance)
     }
 
@@ -438,45 +486,61 @@ struct TalkSendButton: View {
 
 struct SettingsView: View {
     @Environment(WatchModel.self) private var model
+    private let voices = Speaker.availableVoices()
 
     var body: some View {
         @Bindable var m = model
         List {
             Section("Replies") {
                 Toggle("Read replies aloud", isOn: $m.speakReplies)
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Voice volume \(Int(m.speechVolume * 100))%")
-                        .font(.footnote)
-                    HStack {
-                        Button {
-                            m.changeVolume(by: -0.1)
-                        } label: {
-                            Image(systemName: "speaker.minus.fill")
-                                .frame(width: 56, height: 40)
-                                .background(Capsule().fill(Color.gray.opacity(0.3)))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(m.speechVolume <= 0.1 + 0.001)
-
-                        Spacer()
-
-                        Button {
-                            m.changeVolume(by: 0.1)
-                        } label: {
-                            Image(systemName: "speaker.plus.fill")
-                                .frame(width: 56, height: 40)
-                                .background(Capsule().fill(Color.blue))
-                                .foregroundStyle(.white)
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(m.speechVolume >= 1.0 - 0.001)
-                    }
-                }
                 Button("Play last reply") {
                     m.playLastReply()
                 }
+                Button("Play sample") {
+                    m.playSample()
+                }
+            }
+            Section("Voice") {
+                Picker("Voice", selection: $m.voiceId) {
+                    Text("Default").tag(nil as String?)
+                    ForEach(voices, id: \.identifier) { voice in
+                        Text(voice.name).tag(voice.identifier as String?)
+                    }
+                }
+            }
+            Section("Sound") {
+                stepRow("Volume", "\(Int(m.speechVolume * 100))%",
+                        minus: { m.changeVolume(by: -0.1) }, plus: { m.changeVolume(by: 0.1) })
+                stepRow("Pitch", String(format: "%.1f", m.pitch),
+                        minus: { m.changePitch(by: -0.1) }, plus: { m.changePitch(by: 0.1) })
+                stepRow("Speed", String(format: "%.2f", m.rate),
+                        minus: { m.changeRate(by: -0.05) }, plus: { m.changeRate(by: 0.05) })
             }
         }
         .navigationTitle("Settings")
+    }
+
+    /// Minus and plus buttons instead of a slider, which is hard to use on the watch.
+    private func stepRow(_ title: String, _ value: String, minus: @escaping () -> Void, plus: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(title) \(value)")
+                .font(.footnote)
+            HStack {
+                Button(action: minus) {
+                    Image(systemName: "minus")
+                        .frame(width: 56, height: 36)
+                        .background(Capsule().fill(Color.gray.opacity(0.3)))
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                Button(action: plus) {
+                    Image(systemName: "plus")
+                        .frame(width: 56, height: 36)
+                        .background(Capsule().fill(Color.blue))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 }
