@@ -428,6 +428,7 @@ struct TalkSendButton: View {
             TextField("", text: $text)
                 .labelsHidden()
                 .opacity(0.02)
+                .submitLabel(.send)
                 .onSubmit(onSubmit)
         }
         .frame(width: size, height: size)
