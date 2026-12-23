@@ -339,11 +339,23 @@ enum Speaker {
         return "\(voice.name) · \(language) · \(quality)"
     }
 
+    /// Speech should play at the watch's media volume, the same level the Digital Crown sets for audio,
+    /// rather than the quieter system-sound level the click sounds use.
+    private static func activateSpeechAudio() {
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            try AVAudioSession.sharedInstance().setActive(true)
+        } catch {
+            // Speech still works without this, just possibly at a lower level.
+        }
+    }
+
     static func say(_ raw: String, volume: Float, voiceId: String?, pitch: Float, rate: Float) {
         let cleaned = raw.replacingOccurrences(of: "[*_`#>]", with: "", options: .regularExpression)
         if synthesizer.isSpeaking {
             synthesizer.stopSpeaking(at: .immediate)
         }
+        activateSpeechAudio()
         let utterance = AVSpeechUtterance(string: String(cleaned.prefix(1500)))
         utterance.voice = voiceId.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
             ?? AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
