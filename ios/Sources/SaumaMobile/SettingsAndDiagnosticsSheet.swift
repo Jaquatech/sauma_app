@@ -55,7 +55,7 @@ struct SettingsAndDiagnosticsSheet: View {
 
                 // 2. About Sauma & Privacy (App Store compliant)
                 Section {
-                    LabeledContent("Version", value: "v\(AppVersion.current)")
+                    LabeledContent("Version", value: "v\(AppVersion.fullVersion)")
                     LabeledContent("Publisher", value: AppVersion.publisher)
 
                     Button {
