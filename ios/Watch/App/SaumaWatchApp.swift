@@ -111,6 +111,8 @@ final class WatchModel {
     var rate: Float = AVSpeechUtteranceDefaultSpeechRate {
         didSet { defaults.set(Double(rate), forKey: "rate") }
     }
+    /// Name of the preset last applied, shown with a checkmark. Cleared when pitch or speed is changed by hand.
+    var activePreset: String?
 
     init() {
         selectedAgentId = defaults.string(forKey: "agentId")
@@ -150,17 +152,21 @@ final class WatchModel {
     /// Pitch in steps of 0.1, kept between 0.5 and 2.0. `delta` is +0.1 or -0.1.
     func changePitch(by delta: Float) {
         pitch = min(2.0, max(0.5, ((pitch + delta) * 10).rounded() / 10))
+        activePreset = nil
     }
 
     /// Speed in steps of 0.05, kept between 0.3 and 0.6. `delta` is +0.05 or -0.05.
     func changeRate(by delta: Float) {
         rate = min(0.6, max(0.3, ((rate + delta) * 100).rounded() / 100))
+        activePreset = nil
     }
 
     /// One-tap preset: sets pitch and speed. Speed is a percentage of the system default rate.
-    func applyPreset(pitch newPitch: Float, speedPercent: Float) {
+    func applyPreset(name: String, pitch newPitch: Float, speedPercent: Float) {
         pitch = newPitch
         rate = AVSpeechUtteranceDefaultSpeechRate * speedPercent / 100
+        activePreset = name
+        playSample()
     }
 
     /// Reads text with the watch's voice settings.
@@ -384,64 +390,29 @@ struct ChatView: View {
     var body: some View {
         @Bindable var m = model
         let hasChat = !m.messages.isEmpty
-        VStack(spacing: 6) {
+        Group {
             if hasChat {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 6) {
-                            ForEach(m.messages) { message in
-                                Text(message.text)
-                                    .font(.footnote)
-                                    .padding(6)
-                                    .frame(maxWidth: .infinity, alignment: message.isUser ? .trailing : .leading)
-                                    .background(
-                                        message.isUser ? Color.blue.opacity(0.35) : Color.gray.opacity(0.25),
-                                        in: RoundedRectangle(cornerRadius: 8)
-                                    )
-                                    .id(message.id)
-                            }
-                            if m.isRunning || m.isSending {
-                                ProgressView()
-                            }
-                        }
-                    }
-                    .onChange(of: m.messages) { _, new in
-                        if let last = new.last {
-                            proxy.scrollTo(last.id, anchor: .bottom)
-                        }
-                    }
-                }
+                messageList(m)
             } else {
-                Spacer()
-            }
-
-            if let status = m.status {
-                Text(status)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 14) {
-                // Mute toggle: the label says whether replies are read aloud.
-                Button {
-                    m.toggleSpeech()
-                } label: {
-                    VStack(spacing: 1) {
-                        Image(systemName: m.speakReplies ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                            .font(.body)
-                        Text(m.speakReplies ? "Aloud on" : "Aloud off")
-                            .font(.caption2)
+                VStack {
+                    Spacer()
+                    TalkSendButton(text: $m.draft, size: 84) {
+                        Task { await m.send() }
                     }
-                    .frame(width: 60, height: 44)
-                    .background(Capsule().fill(Color.gray.opacity(0.3)))
-                }
-                .buttonStyle(.plain)
-
-                // Tapping the plane opens watch dictation. Confirming there sends the message.
-                TalkSendButton(text: $m.draft, size: hasChat ? 56 : 84) {
-                    Task { await m.send() }
+                    Spacer()
                 }
             }
+        }
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 10) {
+                muteButton(m)
+                if hasChat {
+                    TalkSendButton(text: $m.draft, size: 48) {
+                        Task { await m.send() }
+                    }
+                }
+            }
+            .padding(.bottom, 2)
         }
         .navigationTitle(m.selectedProjectName)
         .toolbar {
@@ -461,6 +432,55 @@ struct ChatView: View {
             }
         }
         .task { await m.loadChat() }
+    }
+
+    private func messageList(_ m: WatchModel) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(m.messages) { message in
+                        Text(message.text)
+                            .font(.footnote)
+                            .padding(6)
+                            .frame(maxWidth: .infinity, alignment: message.isUser ? .trailing : .leading)
+                            .background(
+                                message.isUser ? Color.blue.opacity(0.35) : Color.gray.opacity(0.25),
+                                in: RoundedRectangle(cornerRadius: 8)
+                            )
+                            .id(message.id)
+                    }
+                    if m.isRunning || m.isSending {
+                        ProgressView()
+                    }
+                    if let status = m.status {
+                        Text(status)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 4)
+            }
+            .onChange(of: m.messages) { _, new in
+                if let last = new.last {
+                    proxy.scrollTo(last.id, anchor: .bottom)
+                }
+            }
+        }
+    }
+
+    /// Icon-only round button. Blue when replies are read aloud, grey with a slash when muted.
+    private func muteButton(_ m: WatchModel) -> some View {
+        Button {
+            m.toggleSpeech()
+        } label: {
+            Image(systemName: m.speakReplies ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                .font(.body)
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(m.speakReplies ? Color.blue.opacity(0.6) : Color.gray.opacity(0.4)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(m.speakReplies ? "Replies read aloud. Tap to mute." : "Replies muted. Tap to read aloud.")
     }
 }
 
@@ -515,10 +535,10 @@ struct SettingsView: View {
                 }
             }
             Section("Presets") {
-                Button("Default") { m.applyPreset(pitch: 1.0, speedPercent: 100) }
-                Button("Warm") { m.applyPreset(pitch: 1.1, speedPercent: 90) }
-                Button("Bubbly") { m.applyPreset(pitch: 1.3, speedPercent: 105) }
-                Button("Calm") { m.applyPreset(pitch: 0.9, speedPercent: 85) }
+                presetButton("Default", m, pitch: 1.0, speed: 100)
+                presetButton("Warm", m, pitch: 1.1, speed: 90)
+                presetButton("Bubbly", m, pitch: 1.3, speed: 105)
+                presetButton("Calm", m, pitch: 0.9, speed: 85)
             }
             Section("Sound") {
                 stepRow("Volume", "\(Int(m.speechVolume * 100))%",
@@ -530,6 +550,21 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
+    }
+
+    private func presetButton(_ name: String, _ m: WatchModel, pitch: Float, speed: Float) -> some View {
+        Button {
+            m.applyPreset(name: name, pitch: pitch, speedPercent: speed)
+        } label: {
+            HStack {
+                Text(name)
+                Spacer()
+                if m.activePreset == name {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.blue)
+                }
+            }
+        }
     }
 
     /// Minus and plus buttons instead of a slider, which is hard to use on the watch.
