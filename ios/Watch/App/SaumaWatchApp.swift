@@ -105,7 +105,7 @@ final class WatchModel {
     var voiceId: String? {
         didSet { defaults.set(voiceId, forKey: "voiceId") }
     }
-    var pitch: Float = 1.0 {
+    var pitch: Float = 1.3 {
         didSet { defaults.set(Double(pitch), forKey: "pitch") }
     }
     var rate: Float = AVSpeechUtteranceDefaultSpeechRate {
@@ -126,6 +126,16 @@ final class WatchModel {
         }
         if defaults.object(forKey: "rate") != nil {
             rate = Float(defaults.double(forKey: "rate"))
+        }
+        if defaults.integer(forKey: "settingsVersion") < 2 {
+            // One-time update: Tessa, pitch 1.3 and speed 100%, applied to stored settings too.
+            voiceId = Speaker.tessaIdentifier() ?? voiceId
+            pitch = 1.3
+            rate = AVSpeechUtteranceDefaultSpeechRate
+            defaults.set(voiceId, forKey: "voiceId")
+            defaults.set(Double(pitch), forKey: "pitch")
+            defaults.set(Double(rate), forKey: "rate")
+            defaults.set(2, forKey: "settingsVersion")
         }
     }
 
@@ -177,6 +187,12 @@ final class WatchModel {
     /// Reads text with the watch's voice settings.
     func speak(_ text: String) {
         Speaker.say(text, volume: speechVolume, voiceId: voiceId, pitch: pitch, rate: rate)
+    }
+
+    /// The Default preset: Tessa when installed, pitch 1.3, speed 100%.
+    func applyDefaultVoice() {
+        voiceId = Speaker.tessaIdentifier() ?? voiceId
+        applyPreset(name: "Default", pitch: 1.3, speedPercent: 100)
     }
 
     func playLastReply() {
@@ -313,6 +329,11 @@ enum Speaker {
     private static let engine = AVAudioEngine()
     private static let player = AVAudioPlayerNode()
     private static var playerAttached = false
+
+    /// Identifier of the Tessa voice if this watch has it installed.
+    static func tessaIdentifier() -> String? {
+        AVSpeechSynthesisVoice.speechVoices().first { $0.name == "Tessa" }?.identifier
+    }
 
     /// Natural voices installed on this watch, for the current language and Finnish.
     /// Novelty voices (Bells, Boing and similar) are left out. Better quality comes first.
@@ -626,7 +647,18 @@ struct SettingsView: View {
                 }
             }
             Section("Presets") {
-                presetButton("Default", m, pitch: 1.0, speed: 100)
+                Button {
+                    m.applyDefaultVoice()
+                } label: {
+                    HStack {
+                        Text("Default")
+                        Spacer()
+                        if m.activePreset == "Default" {
+                            Image(systemName: "checkmark")
+                                .foregroundStyle(.blue)
+                        }
+                    }
+                }
                 presetButton("Warm", m, pitch: 1.1, speed: 90)
                 presetButton("Bubbly", m, pitch: 1.3, speed: 105)
                 presetButton("Calm", m, pitch: 0.9, speed: 85)
