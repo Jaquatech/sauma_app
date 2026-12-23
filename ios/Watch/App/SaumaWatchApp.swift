@@ -97,10 +97,37 @@ final class WatchModel {
     var draft = ""
     var status: String?
     var speakReplies = true
+    /// In-app voice volume (0.1 to 1.0), because the watch's own volume buttons are hard to reach here.
+    var speechVolume: Float = 1.0 {
+        didSet { defaults.set(Double(speechVolume), forKey: "speechVolume") }
+    }
 
     init() {
         selectedAgentId = defaults.string(forKey: "agentId")
         selectedProjectId = defaults.string(forKey: "projectId")
+        if defaults.object(forKey: "speechVolume") != nil {
+            speechVolume = Float(defaults.double(forKey: "speechVolume"))
+        }
+    }
+
+    /// Returns the text without a trailing "send" or "lähetä" command word, or nil when there is none.
+    static func stripSendCommand(_ text: String) -> String? {
+        let commandWords = ["send", "lähetä"]
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let withoutEnd = trimmed.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+        let lower = withoutEnd.lowercased()
+        for word in commandWords where lower.hasSuffix(word) {
+            let body = withoutEnd.dropLast(word.count)
+            // Only a whole word counts, so "resend" does not trigger.
+            guard body.isEmpty || body.last?.isWhitespace == true || body.last?.isPunctuation == true else { continue }
+            return body.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+        }
+        return nil
+    }
+
+    func playLastReply() {
+        guard let last = messages.last(where: { !$0.isUser }) else { return }
+        Speaker.say(last.text, volume: speechVolume)
     }
 
     var visibleProjects: [WatchProject] {
@@ -199,7 +226,7 @@ final class WatchModel {
                last.isComplete,
                last.id != previousLastId {
                 status = nil
-                if speakReplies { Speaker.say(last.text) }
+                if speakReplies { Speaker.say(last.text, volume: speechVolume) }
                 return
             }
         }
@@ -224,10 +251,14 @@ final class WatchModel {
 enum Speaker {
     private static let synthesizer = AVSpeechSynthesizer()
 
-    static func say(_ raw: String) {
+    static func say(_ raw: String, volume: Float) {
         let cleaned = raw.replacingOccurrences(of: "[*_`#>]", with: "", options: .regularExpression)
+        if synthesizer.isSpeaking {
+            synthesizer.stopSpeaking(at: .immediate)
+        }
         let utterance = AVSpeechUtterance(string: String(cleaned.prefix(1500)))
         utterance.voice = AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
+        utterance.volume = volume
         synthesizer.speak(utterance)
     }
 
@@ -291,55 +322,36 @@ struct ChatView: View {
 
     var body: some View {
         @Bindable var m = model
-        VStack(spacing: 4) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 6) {
-                        ForEach(m.messages) { message in
-                            Text(message.text)
-                                .font(.footnote)
-                                .padding(6)
-                                .frame(maxWidth: .infinity, alignment: message.isUser ? .trailing : .leading)
-                                .background(
-                                    message.isUser ? Color.blue.opacity(0.35) : Color.gray.opacity(0.25),
-                                    in: RoundedRectangle(cornerRadius: 8)
-                                )
-                                .id(message.id)
+        let hasChat = !m.messages.isEmpty
+        VStack(spacing: 6) {
+            if hasChat {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 6) {
+                            ForEach(m.messages) { message in
+                                Text(message.text)
+                                    .font(.footnote)
+                                    .padding(6)
+                                    .frame(maxWidth: .infinity, alignment: message.isUser ? .trailing : .leading)
+                                    .background(
+                                        message.isUser ? Color.blue.opacity(0.35) : Color.gray.opacity(0.25),
+                                        in: RoundedRectangle(cornerRadius: 8)
+                                    )
+                                    .id(message.id)
+                            }
+                            if m.isRunning || m.isSending {
+                                ProgressView()
+                            }
                         }
-                        if m.isRunning || m.isSending {
-                            ProgressView()
+                    }
+                    .onChange(of: m.messages) { _, new in
+                        if let last = new.last {
+                            proxy.scrollTo(last.id, anchor: .bottom)
                         }
                     }
                 }
-                .onChange(of: m.messages) { _, new in
-                    if let last = new.last {
-                        proxy.scrollTo(last.id, anchor: .bottom)
-                    }
-                }
-            }
-
-            // Tap the field to dictate (watch keyboard, Scribble or dictation). Review the text, then send.
-            HStack(spacing: 4) {
-                Image(systemName: "mic.fill")
-                    .foregroundStyle(.secondary)
-                TextField("Talk or type", text: $m.draft)
-                    .onSubmit {
-                        Task { await m.send() }
-                    }
-            }
-
-            HStack {
-                Button {
-                    m.toggleSpeech()
-                } label: {
-                    Image(systemName: m.speakReplies ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                }
-                Button {
-                    Task { await m.send() }
-                } label: {
-                    Image(systemName: "paperplane.fill")
-                }
-                .disabled(m.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || m.isSending)
+            } else {
+                Spacer()
             }
 
             if let status = m.status {
@@ -347,8 +359,87 @@ struct ChatView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
+
+            // Dictated or typed text waits here for review before it is sent.
+            if !m.draft.isEmpty {
+                HStack {
+                    Text(m.draft)
+                        .font(.footnote)
+                        .lineLimit(2)
+                    Spacer()
+                    Button {
+                        Task { await m.send() }
+                    } label: {
+                        Image(systemName: "paperplane.fill")
+                    }
+                    .disabled(m.isSending)
+                }
+            }
+
+            MicButton(text: $m.draft, size: hasChat ? 44 : 84)
         }
         .navigationTitle(m.selectedProjectName)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink {
+                    SettingsView()
+                } label: {
+                    Image(systemName: "gearshape")
+                }
+            }
+        }
+        .onChange(of: m.draft) { _, new in
+            // Dictating "... send" or "... lähetä" sends the text without the spoken command word.
+            if let body = WatchModel.stripSendCommand(new) {
+                m.draft = body
+                Task { await m.send() }
+            }
+        }
         .task { await m.loadChat() }
+    }
+}
+
+/// Big centered mic when the chat is empty, smaller once messages fill the screen.
+/// Tapping it opens the watch's dictation, keyboard or Scribble through a transparent text field.
+struct MicButton: View {
+    @Binding var text: String
+    let size: CGFloat
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.blue)
+            Image(systemName: "mic.fill")
+                .font(.system(size: size * 0.38))
+                .foregroundStyle(.white)
+                .allowsHitTesting(false)
+            TextField("", text: $text)
+                .labelsHidden()
+                .opacity(0.02)
+        }
+        .frame(width: size, height: size)
+        .animation(.easeInOut(duration: 0.25), value: size)
+    }
+}
+
+struct SettingsView: View {
+    @Environment(WatchModel.self) private var model
+
+    var body: some View {
+        @Bindable var m = model
+        List {
+            Section("Replies") {
+                Toggle("Read replies aloud", isOn: $m.speakReplies)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Voice volume \(Int(m.speechVolume * 100))%")
+                        .font(.footnote)
+                    Slider(value: $m.speechVolume, in: 0.1...1.0, step: 0.1)
+                }
+                Button("Play last reply") {
+                    m.playLastReply()
+                }
+            }
+        }
+        .navigationTitle("Settings")
     }
 }
