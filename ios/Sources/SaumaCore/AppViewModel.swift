@@ -62,6 +62,7 @@ public final class AppViewModel {
 
     private let store: ConnectionStore
     private var apiClient: SaumaAPIClient?
+    private var networkWatcher: NetworkWatcher?
     private var streamTask: Task<Void, Never>?
     private var lastRunStates: [String: String] = [:]
     private var demoSnapshots: [String: ConversationSnapshot] = [:]
@@ -99,6 +100,11 @@ public final class AppViewModel {
             self.showSplashOverlay = true
         }
         recordClientLog("INFO", "Initialized Sauma v\(AppVersion.current) (\(loaded.count) saved machine(s))")
+        networkWatcher = NetworkWatcher { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.handleNetworkChange()
+            }
+        }
     }
 
     public func recordClientLog(_ level: String, _ message: String) {
@@ -437,6 +443,13 @@ public final class AppViewModel {
     public func testConnection(baseURL: String, authToken: String) async throws -> ServerStatus {
         let client = SaumaAPIClient(baseURL: baseURL, authToken: authToken)
         return try await client.getStatus()
+    }
+
+    /// Re-routes the active computer when the phone moves between Wi-Fi and mobile data.
+    private func handleNetworkChange() {
+        guard !isDemoMode, activeProfile != nil else { return }
+        recordClientLog("INFO", "Network changed; re-checking route")
+        Task { await connectAndRefresh() }
     }
 
     public func connectAndRefresh() async {

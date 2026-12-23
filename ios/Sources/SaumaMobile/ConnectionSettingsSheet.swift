@@ -240,8 +240,21 @@ struct ConnectionSettingsSheet: View {
         defer { isTesting = false }
 
         let normalized = MachineProfile.normalizeBaseURL(baseURL)
+        // If this address belongs to a saved computer, test the same routes the app uses,
+        // so Test & Save works on mobile data through Tailscale too.
+        let saved = viewModel.profiles.first(where: { $0.baseURL == normalized })
+        let onCellular = await ConnectionRouter.isOnCellular()
+        let urls = saved.map { ConnectionRouter.candidates(for: $0, onCellular: onCellular) } ?? [normalized]
+        guard !urls.isEmpty else {
+            testErrorText = "You are on mobile data and no Tailscale address is saved for this computer. Join Wi-Fi, or add a Tailscale address."
+            return
+        }
+        guard let reachable = await ConnectionRouter.firstReachable(urls) else {
+            testErrorText = "Could not reach the computer at \(urls.joined(separator: " or ")). Make sure it is on and Tailscale is running on both devices."
+            return
+        }
         do {
-            let status = try await viewModel.testConnection(baseURL: normalized, authToken: authToken)
+            let status = try await viewModel.testConnection(baseURL: reachable, authToken: authToken)
             let resolvedName = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ? status.machineName
                 : name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -250,7 +263,9 @@ struct ConnectionSettingsSheet: View {
                 baseURL: normalized,
                 authToken: authToken,
                 serverFingerprint: status.serverFingerprint,
-                lastConnectedAt: Date()
+                lastConnectedAt: Date(),
+                tailscaleURL: saved?.tailscaleURL,
+                routePreference: saved?.routePreference
             )
             viewModel.addOrUpdateProfile(profile, activate: true)
             let lsText = status.lsConnected ? "LS v\(status.lsVersion ?? "?")" : "ACP ready"

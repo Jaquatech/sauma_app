@@ -32,6 +32,16 @@ public enum ConnectionRouter {
         return ordered.filter { seen.insert($0).inserted }
     }
 
+    /// First address that answers the ping, or nil if none do.
+    public static func firstReachable(_ urls: [String]) async -> String? {
+        for url in urls {
+            if await SaumaAPIClient.isReachable(baseURL: url) {
+                return url
+            }
+        }
+        return nil
+    }
+
     /// True when the phone's current route is cellular (not Wi-Fi or Ethernet).
     public static func isOnCellular() async -> Bool {
         #if canImport(Network)
@@ -47,6 +57,37 @@ public enum ConnectionRouter {
         }
         #else
         return false
+        #endif
+    }
+}
+
+/// Reports when the phone's network path changes (Wi-Fi to mobile data and back, or a new Wi-Fi).
+/// Keep a reference to this object for as long as you want updates.
+public final class NetworkWatcher: @unchecked Sendable {
+    #if canImport(Network)
+    private let monitor = NWPathMonitor()
+    private var lastKey: String?
+    #endif
+
+    public init(onChange: @escaping @Sendable () -> Void) {
+        #if canImport(Network)
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            let key = "\(path.status)-\(path.usesInterfaceType(.cellular))-\(path.usesInterfaceType(.wifi))-\(path.usesInterfaceType(.wiredEthernet))"
+            let previous = self.lastKey
+            self.lastKey = key
+            // The first callback is the starting state, not a change.
+            if let previous, previous != key {
+                onChange()
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "sauma.route.watch"))
+        #endif
+    }
+
+    deinit {
+        #if canImport(Network)
+        monitor.cancel()
         #endif
     }
 }
