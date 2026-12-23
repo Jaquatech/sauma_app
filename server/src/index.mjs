@@ -10,6 +10,7 @@ import { ClaudeStore } from "./claudeStore.mjs";
 import { GrokbotStore } from "./grokbotStore.mjs";
 import { LogRingBuffer, CommandHistory } from "./diagnostics.mjs";
 import { createBridgeServer } from "./httpServer.mjs";
+import { refreshTailscaleStatus, buildPairingHosts } from "./tailscale.mjs";
 
 const args = process.argv.slice(2);
 if (args.includes("--help") || args.includes("-h")) {
@@ -65,8 +66,13 @@ const server = createBridgeServer({
 server.listen(config.port, config.host, async () => {
   const actualPort = server.address()?.port || config.port;
   const lanAddresses = getLanAddresses();
-  const primaryIp = lanAddresses[0]?.address || "127.0.0.1";
-  const pairingUri = pairingManager.buildPairingUri({ host: primaryIp, port: actualPort });
+  const tailscale = await refreshTailscaleStatus();
+  const pairingHosts = buildPairingHosts(lanAddresses, tailscale);
+  const pairingUri = pairingManager.buildPairingUri({
+    host: pairingHosts.primary,
+    port: actualPort,
+    alternates: pairingHosts.alternates,
+  });
 
   console.log("=========================================================");
   console.log(" Sauma Bridge v1.2.0 (Universal ACP + Local Sync Daemon)");
@@ -75,12 +81,21 @@ server.listen(config.port, config.host, async () => {
   console.log(` Listening:   http://${config.host}:${actualPort}`);
   console.log(` Sync DB:     ${syncDb.engine} (${config.syncDbPath})`);
   console.log(` Fingerprint: ${config.serverFingerprint}`);
-  if (lanAddresses.length > 0) {
-    console.log(" Reachable URLs:");
-    for (const addr of lanAddresses) {
-      const tag = addr.isTailscale ? " [Tailscale]" : addr.isVirtual ? " [Virtual]" : " [LAN]";
-      console.log(`   - http://${addr.address}:${actualPort}${tag} (${addr.interface})`);
+  const urlLines = lanAddresses.map((addr) => {
+    const tag = addr.isTailscale ? " [Tailscale]" : addr.isVirtual ? " [Virtual]" : " [LAN]";
+    return `   - http://${addr.address}:${actualPort}${tag} (${addr.interface})`;
+  });
+  if (tailscale && (tailscale.dnsName || tailscale.ipv4)) {
+    if (tailscale.dnsName) urlLines.push(`   - http://${tailscale.dnsName}:${actualPort} [Tailscale MagicDNS] (tailscale CLI)`);
+    if (tailscale.ipv4 && !lanAddresses.some((a) => a.address === tailscale.ipv4)) {
+      urlLines.push(`   - http://${tailscale.ipv4}:${actualPort} [Tailscale] (tailscale CLI)`);
     }
+  }
+  if (urlLines.length > 0) {
+    console.log(" Reachable URLs:");
+    for (const line of urlLines) console.log(line);
+  } else {
+    console.log(" Reachable URLs: none found (is Tailscale or Wi-Fi connected?)");
   }
   console.log(` Pairing URI: ${pairingUri}`);
   console.log(` Config:      ${config.configPath}`);

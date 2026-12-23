@@ -52,7 +52,7 @@ export class PairingManager {
     };
   }
 
-  buildPairingUri({ host, port }) {
+  buildPairingUri({ host, port, alternates = [] }) {
     const { code } = this.getActiveCode();
     const params = new URLSearchParams({
       v: "1",
@@ -62,6 +62,9 @@ export class PairingManager {
       fp: String(this.config.serverFingerprint || ""),
       name: String(this.config.machineName || "Sauma Host"),
     });
+    // Fallback hosts (e.g. Tailscale MagicDNS name, Tailscale IP), comma-separated.
+    const alt = alternates.filter(Boolean).map(String);
+    if (alt.length > 0) params.set("alt", alt.join(","));
     return `sauma://pair?${params.toString()}`;
   }
 

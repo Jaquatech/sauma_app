@@ -691,3 +691,26 @@ test("Sauma Bridge HTTP API, QR pairing exchange, SQLite delta sync, ACP runner 
   assert.equal(snapshot.conversation.id, activeConvId);
   assert.equal(typeof snapshot.seq, "number");
 });
+
+test("tailscale status parsing and pairing host selection", async () => {
+  const ts = await import("../src/tailscale.mjs");
+  const parsed = ts.parseTailscaleStatus({
+    Self: { TailscaleIPs: ["fd7a:115c::1", "100.82.225.111"], DNSName: "whitebox.tail23fcad.ts.net.", Online: true },
+  });
+  assert.equal(parsed.ipv4, "100.82.225.111");
+  assert.equal(parsed.dnsName, "whitebox.tail23fcad.ts.net");
+  assert.equal(ts.parseTailscaleStatus({}), null);
+
+  const hosts = ts.buildPairingHosts(
+    [
+      { address: "100.82.225.111", isTailscale: true, interface: "Tailscale" },
+      { address: "192.168.10.123", isTailscale: false, interface: "Ethernet" },
+    ],
+    parsed,
+  );
+  assert.equal(hosts.primary, "192.168.10.123");
+  assert.deepEqual(hosts.alternates, ["whitebox.tail23fcad.ts.net", "100.82.225.111"]);
+
+  const onlyTs = ts.buildPairingHosts([], parsed);
+  assert.equal(onlyTs.primary, "whitebox.tail23fcad.ts.net");
+});

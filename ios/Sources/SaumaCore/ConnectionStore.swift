@@ -91,7 +91,11 @@ public enum PairingParser {
         let fp = (map["fp"]?.isEmpty == false) ? map["fp"] : nil
         let name = (map["name"]?.isEmpty == false) ? map["name"]! : host
         let useTLS = map["tls"] == "1" || map["tls"] == "true"
-        return QRPairingTicket(host: host, port: port, code: code, fingerprint: fp, name: name, useTLS: useTLS)
+        let alternates = (map["alt"] ?? "")
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && $0 != host }
+        return QRPairingTicket(host: host, port: port, code: code, fingerprint: fp, name: name, useTLS: useTLS, alternateHosts: alternates)
     }
 
     /// Parses direct `sauma://pair?url=...&token=...&name=...`, legacy `antigravity://pair?...`, or `/api/pairing` JSON.

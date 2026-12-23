@@ -84,6 +84,34 @@ public actor SaumaAPIClient {
         deviceName: String = "Sauma iPhone",
         session: URLSession = .shared
     ) async throws -> MachineProfile {
+        // Try the primary host, then each fallback. A reply from the bridge (even an error such as
+        // a wrong code) is final; only network-level failures move on to the next host.
+        var firstError: Error?
+        for host in [ticket.host] + ticket.alternateHosts {
+            let candidate = QRPairingTicket(
+                host: host,
+                port: ticket.port,
+                code: ticket.code,
+                fingerprint: ticket.fingerprint,
+                name: ticket.name,
+                useTLS: ticket.useTLS
+            )
+            do {
+                return try await exchangeOnce(ticket: candidate, deviceName: deviceName, session: session)
+            } catch let err as BridgeAPIError {
+                throw err
+            } catch {
+                if firstError == nil { firstError = error }
+            }
+        }
+        throw firstError ?? BridgeAPIError.invalidURL(ticket.baseURL)
+    }
+
+    private static func exchangeOnce(
+        ticket: QRPairingTicket,
+        deviceName: String,
+        session: URLSession
+    ) async throws -> MachineProfile {
         let baseURL = MachineProfile.normalizeBaseURL(ticket.baseURL)
         guard let url = URL(string: "\(baseURL)/api/pair/exchange") else {
             throw BridgeAPIError.invalidURL("\(baseURL)/api/pair/exchange")
