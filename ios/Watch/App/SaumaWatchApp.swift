@@ -308,6 +308,11 @@ final class WatchModel {
 @MainActor
 enum Speaker {
     private static let synthesizer = AVSpeechSynthesizer()
+    /// Speech is rendered to buffers and played here, so loudness can be scaled in software
+    /// instead of relying on the system speech path, which plays quietly on the watch.
+    private static let engine = AVAudioEngine()
+    private static let player = AVAudioPlayerNode()
+    private static var playerAttached = false
 
     /// Natural voices installed on this watch, for the current language and Finnish.
     /// Novelty voices (Bells, Boing and similar) are left out. Better quality comes first.
@@ -352,21 +357,69 @@ enum Speaker {
 
     static func say(_ raw: String, volume: Float, voiceId: String?, pitch: Float, rate: Float) {
         let cleaned = raw.replacingOccurrences(of: "[*_`#>]", with: "", options: .regularExpression)
-        if synthesizer.isSpeaking {
-            synthesizer.stopSpeaking(at: .immediate)
-        }
+        stop()
         activateSpeechAudio()
         let utterance = AVSpeechUtterance(string: String(cleaned.prefix(1500)))
         utterance.voice = voiceId.flatMap { AVSpeechSynthesisVoice(identifier: $0) }
             ?? AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
-        utterance.volume = volume
+        utterance.volume = 1.0
         utterance.pitchMultiplier = pitch
         utterance.rate = rate
-        synthesizer.speak(utterance)
+        // Boost the rendered speech; the in-app loudness setting scales this boost.
+        let gain = max(0.1, volume) * 2.0
+        synthesizer.write(utterance) { buffer in
+            guard let pcm = buffer as? AVAudioPCMBuffer, pcm.frameLength > 0 else { return }
+            let box = PCMBox(buffer: pcm)
+            Task { @MainActor in
+                Speaker.play(box.buffer, gain: gain)
+            }
+        }
+    }
+
+    @MainActor
+    private static func play(_ pcm: AVAudioPCMBuffer, gain: Float) {
+        if !playerAttached {
+            engine.attach(player)
+            playerAttached = true
+        }
+        if engine.isRunning {
+            engine.stop()
+        }
+        engine.connect(player, to: engine.mainMixerNode, format: pcm.format)
+        // Scale the samples and clip at full scale.
+        if pcm.format.commonFormat == .pcmFormatFloat32, let channels = pcm.floatChannelData {
+            for channel in 0..<Int(pcm.format.channelCount) {
+                let samples = channels[channel]
+                for index in 0..<Int(pcm.frameLength) {
+                    samples[index] = max(-1, min(1, samples[index] * gain))
+                }
+            }
+        }
+        do {
+            try engine.start()
+        } catch {
+            return
+        }
+        player.scheduleBuffer(pcm, completionHandler: nil)
+        if !player.isPlaying {
+            player.play()
+        }
     }
 
     static func stop() {
-        synthesizer.stopSpeaking(at: .immediate)
+        player.stop()
+        if synthesizer.isSpeaking {
+            synthesizer.stopSpeaking(at: .immediate)
+        }
+    }
+}
+
+/// Hands a rendered buffer from the speech callback to the main actor once.
+private final class PCMBox: @unchecked Sendable {
+    let buffer: AVAudioPCMBuffer
+
+    init(buffer: AVAudioPCMBuffer) {
+        self.buffer = buffer
     }
 }
 
