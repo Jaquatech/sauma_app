@@ -566,7 +566,9 @@ public actor SaumaAPIClient {
         }
         var req = URLRequest(url: url)
         req.httpMethod = method
-        req.timeoutInterval = 30
+        // Conversations can wait on a running agent, so they get more time than other calls.
+        let isConversation = path.hasPrefix("/api/conversations")
+        req.timeoutInterval = isConversation ? 90 : 30
         if authenticated && !authToken.isEmpty {
             req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
         }

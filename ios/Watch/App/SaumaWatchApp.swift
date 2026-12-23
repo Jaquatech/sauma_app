@@ -297,13 +297,34 @@ final class WatchModel {
 enum Speaker {
     private static let synthesizer = AVSpeechSynthesizer()
 
-    /// Voices installed on this watch for the current language, or all voices when none match.
+    /// Natural voices installed on this watch, for the current language and Finnish.
+    /// Novelty voices (Bells, Boing and similar) are left out. Better quality comes first.
     static func availableVoices() -> [AVSpeechSynthesisVoice] {
-        let language = AVSpeechSynthesisVoice.currentLanguageCode()
+        let current = AVSpeechSynthesisVoice.currentLanguageCode()
             .split(separator: "-").first.map(String.init) ?? "en"
-        let all = AVSpeechSynthesisVoice.speechVoices()
-        let matching = all.filter { $0.language.hasPrefix(language) }
-        return (matching.isEmpty ? all : matching).sorted { $0.name < $1.name }
+        let languages = [current, "fi"]
+        return AVSpeechSynthesisVoice.speechVoices()
+            .filter { voice in
+                !voice.voiceTraits.contains(.isNoveltyVoice)
+                    && languages.contains { voice.language.hasPrefix($0) }
+            }
+            .sorted { a, b in
+                if a.language != b.language { return a.language < b.language }
+                if a.quality.rawValue != b.quality.rawValue { return a.quality.rawValue > b.quality.rawValue }
+                return a.name < b.name
+            }
+    }
+
+    /// For example "Samantha · English (US) · Enhanced", so duplicate names are distinguishable.
+    static func voiceLabel(_ voice: AVSpeechSynthesisVoice) -> String {
+        let language = Locale.current.localizedString(forIdentifier: voice.language) ?? voice.language
+        let quality: String
+        switch voice.quality {
+        case .premium: quality = "Premium"
+        case .enhanced: quality = "Enhanced"
+        default: quality = "Standard"
+        }
+        return "\(voice.name) · \(language) · \(quality)"
     }
 
     static func say(_ raw: String, voiceId: String?, pitch: Float, rate: Float) {
@@ -522,7 +543,7 @@ struct SettingsView: View {
                 Picker("Voice", selection: $m.voiceId) {
                     Text("Default").tag(nil as String?)
                     ForEach(voices, id: \.identifier) { voice in
-                        Text(voice.name).tag(voice.identifier as String?)
+                        Text(Speaker.voiceLabel(voice)).tag(voice.identifier as String?)
                     }
                 }
             }
