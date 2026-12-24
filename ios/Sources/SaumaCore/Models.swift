@@ -639,7 +639,18 @@ public struct AGSystemTelemetry: Codable, Sendable, Equatable {
 }
 
 public enum AppVersion {
-    public static let current = "1.2.1"
+    /// Marketing version from the app's own build settings, so it always matches the installed build.
+    public static var current: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.2.1"
+    }
+    /// Build number, for example "102".
+    public static var build: String {
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "?"
+    }
+    /// For example "1.2.1 (102)".
+    public static var fullVersion: String {
+        "\(current) (\(build))"
+    }
     public static let publisher = "Jan Romppanen"
     public static let websiteURL = URL(string: "https://sauma.si")!
     public static let privacyPolicyURL = URL(string: "https://sauma.si/privacy")!
