@@ -331,7 +331,7 @@ final class WatchModel {
 
 // MARK: - Speech
 
-/// Apple does not expose a voice's gender, so each voice's gender comes from a list of known voice names.
+/// Gender used to filter voices. Each voice's gender comes from the system, or from a list of known names.
 enum VoiceGender: String, CaseIterable, Identifiable {
     case female, male
 
@@ -373,12 +373,25 @@ enum Speaker {
         return ordered
     }
 
+    /// The voice's own gender from the system. Falls back to the name list when the system reports none.
+    static func voiceGender(of voice: AVSpeechSynthesisVoice) -> VoiceGender? {
+        switch voice.gender {
+        case .female:
+            return .female
+        case .male:
+            return .male
+        default:
+            if femaleNames.contains(voice.name) { return .female }
+            if maleNames.contains(voice.name) { return .male }
+            return nil
+        }
+    }
+
     /// Natural voices for one language and gender, best quality first.
     static func voices(language: String?, gender: VoiceGender) -> [AVSpeechSynthesisVoice] {
-        let names = gender == .female ? femaleNames : maleNames
-        return naturalVoices()
+        naturalVoices()
             .filter { language == nil || $0.language == language }
-            .filter { names.contains($0.name) }
+            .filter { voiceGender(of: $0) == gender }
             .sorted { a, b in
                 if a.quality.rawValue != b.quality.rawValue { return a.quality.rawValue > b.quality.rawValue }
                 return a.name < b.name
