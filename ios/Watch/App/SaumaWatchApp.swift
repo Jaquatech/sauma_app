@@ -111,13 +111,26 @@ final class WatchModel {
     var rate: Float = AVSpeechUtteranceDefaultSpeechRate {
         didSet { defaults.set(Double(rate), forKey: "rate") }
     }
-    /// Name of the preset last applied, shown with a checkmark. Cleared when pitch or speed is changed by hand.
-    var activePreset: String?
+    /// Voice gender and language. Changing either picks a matching voice.
+    var voiceGender: VoiceGender = .female {
+        didSet {
+            defaults.set(voiceGender.rawValue, forKey: "voiceGender")
+            ensureVoice()
+        }
+    }
+    var voiceLanguage: String? {
+        didSet {
+            defaults.set(voiceLanguage, forKey: "voiceLanguage")
+            ensureVoice()
+        }
+    }
 
     init() {
         selectedAgentId = defaults.string(forKey: "agentId")
         selectedProjectId = defaults.string(forKey: "projectId")
         voiceId = defaults.string(forKey: "voiceId")
+        voiceGender = VoiceGender(rawValue: defaults.string(forKey: "voiceGender") ?? "") ?? .female
+        voiceLanguage = defaults.string(forKey: "voiceLanguage")
         if defaults.object(forKey: "speechVolume") != nil {
             speechVolume = Float(defaults.double(forKey: "speechVolume"))
         }
@@ -130,6 +143,10 @@ final class WatchModel {
         if defaults.integer(forKey: "settingsVersion") < 2 {
             // One-time update: Tessa, pitch 1.3 and speed 100%, applied to stored settings too.
             voiceId = Speaker.tessaIdentifier() ?? voiceId
+            voiceGender = .female
+            voiceLanguage = Speaker.language(ofVoice: voiceId) ?? voiceLanguage
+            defaults.set(voiceGender.rawValue, forKey: "voiceGender")
+            defaults.set(voiceLanguage, forKey: "voiceLanguage")
             pitch = 1.3
             rate = AVSpeechUtteranceDefaultSpeechRate
             defaults.set(voiceId, forKey: "voiceId")
@@ -162,7 +179,6 @@ final class WatchModel {
     /// Pitch in steps of 0.1, kept between 0.5 and 2.0. `delta` is +0.1 or -0.1.
     func changePitch(by delta: Float) {
         pitch = min(2.0, max(0.5, ((pitch + delta) * 10).rounded() / 10))
-        activePreset = nil
     }
 
     /// Speed as a percentage of the system default rate, in steps of 5%, kept between 60% and 120%.
@@ -173,26 +189,20 @@ final class WatchModel {
     func changeRate(by deltaPercent: Int) {
         let percent = min(120, max(60, speedPercent + deltaPercent))
         rate = AVSpeechUtteranceDefaultSpeechRate * Float(percent) / 100
-        activePreset = nil
     }
 
-    /// One-tap preset: sets pitch and speed. Speed is a percentage of the system default rate.
-    func applyPreset(name: String, pitch newPitch: Float, speedPercent: Float) {
-        pitch = newPitch
-        rate = AVSpeechUtteranceDefaultSpeechRate * speedPercent / 100
-        activePreset = name
-        playSample()
+    /// Picks a voice that matches the chosen gender and language, unless the current one already matches.
+    func ensureVoice() {
+        let matches = Speaker.voices(language: voiceLanguage, gender: voiceGender)
+        if let current = voiceId, matches.contains(where: { $0.identifier == current }) {
+            return
+        }
+        voiceId = matches.first?.identifier
     }
 
     /// Reads text with the watch's voice settings.
     func speak(_ text: String) {
         Speaker.say(text, volume: speechVolume, voiceId: voiceId, pitch: pitch, rate: rate)
-    }
-
-    /// The Default preset: Tessa when installed, pitch 1.3, speed 100%.
-    func applyDefaultVoice() {
-        voiceId = Speaker.tessaIdentifier() ?? voiceId
-        applyPreset(name: "Default", pitch: 1.3, speedPercent: 100)
     }
 
     func playLastReply() {
@@ -321,6 +331,14 @@ final class WatchModel {
 
 // MARK: - Speech
 
+/// Apple does not expose a voice's gender, so each voice's gender comes from a list of known voice names.
+enum VoiceGender: String, CaseIterable, Identifiable {
+    case female, male
+
+    var id: String { rawValue }
+    var label: String { self == .female ? "Female" : "Male" }
+}
+
 @MainActor
 enum Speaker {
     private static let synthesizer = AVSpeechSynthesizer()
@@ -330,22 +348,50 @@ enum Speaker {
         AVSpeechSynthesisVoice.speechVoices().first { $0.name == "Tessa" }?.identifier
     }
 
-    /// Natural voices installed on this watch, for the current language and Finnish.
-    /// Novelty voices (Bells, Boing and similar) are left out. Better quality comes first.
-    static func availableVoices() -> [AVSpeechSynthesisVoice] {
-        let current = AVSpeechSynthesisVoice.currentLanguageCode()
-            .split(separator: "-").first.map(String.init) ?? "en"
-        let languages = [current, "fi"]
-        return AVSpeechSynthesisVoice.speechVoices()
-            .filter { voice in
-                !voice.voiceTraits.contains(.isNoveltyVoice)
-                    && languages.contains { voice.language.hasPrefix($0) }
-            }
+    static let femaleNames: Set<String> = [
+        "Karen", "Samantha", "Tessa", "Moira", "Kate", "Serena", "Ava", "Allison", "Susan",
+        "Victoria", "Fiona", "Nicky", "Zoe", "Satu", "Sara", "Ioana", "Lekha", "Joana", "Ellen",
+        "Paulina", "Milena", "Yuna", "Kyoko", "Sinji", "Monica", "Alice", "Amelie", "Anna", "Laura", "Helena",
+    ]
+
+    static let maleNames: Set<String> = [
+        "Daniel", "Aaron", "Fred", "Gordon", "Oliver", "Rishi", "Tom", "Arthur", "Reed", "Eddy",
+        "Jorge", "Juan", "Luca", "Thomas", "Xander", "Yuri",
+    ]
+
+    /// Natural voices installed on this watch. Novelty voices (Bells, Boing and similar) are left out.
+    static func naturalVoices() -> [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices().filter { !$0.voiceTraits.contains(.isNoveltyVoice) }
+    }
+
+    /// Language codes such as "en-US" that have natural voices. The current language and Finnish come first.
+    static func languageCodes() -> [String] {
+        let available = Set(naturalVoices().map { $0.language })
+        let preferred = [AVSpeechSynthesisVoice.currentLanguageCode(), "fi-FI"]
+        var seen = Set<String>()
+        let ordered = (preferred + available.sorted()).filter { available.contains($0) && seen.insert($0).inserted }
+        return ordered
+    }
+
+    /// Natural voices for one language and gender, best quality first.
+    static func voices(language: String?, gender: VoiceGender) -> [AVSpeechSynthesisVoice] {
+        let names = gender == .female ? femaleNames : maleNames
+        return naturalVoices()
+            .filter { language == nil || $0.language == language }
+            .filter { names.contains($0.name) }
             .sorted { a, b in
-                if a.language != b.language { return a.language < b.language }
                 if a.quality.rawValue != b.quality.rawValue { return a.quality.rawValue > b.quality.rawValue }
                 return a.name < b.name
             }
+    }
+
+    static func language(ofVoice identifier: String?) -> String? {
+        guard let identifier = identifier else { return nil }
+        return AVSpeechSynthesisVoice(identifier: identifier)?.language
+    }
+
+    static func languageLabel(_ code: String) -> String {
+        Locale.current.localizedString(forIdentifier: code) ?? code
     }
 
     /// For example "Samantha · English (US) · Enhanced", so duplicate names are distinguishable.
@@ -573,10 +619,11 @@ struct TalkSendButton: View {
 
 struct SettingsView: View {
     @Environment(WatchModel.self) private var model
-    private let voices = Speaker.availableVoices()
 
     var body: some View {
         @Bindable var m = model
+        let languages = Speaker.languageCodes()
+        let voices = Speaker.voices(language: m.voiceLanguage, gender: m.voiceGender)
         List {
             Section("Replies") {
                 Toggle("Read replies aloud", isOn: $m.speakReplies)
@@ -588,29 +635,22 @@ struct SettingsView: View {
                 }
             }
             Section("Voice") {
+                Picker("Gender", selection: $m.voiceGender) {
+                    ForEach(VoiceGender.allCases) { gender in
+                        Text(gender.label).tag(gender)
+                    }
+                }
+                Picker("Language", selection: $m.voiceLanguage) {
+                    ForEach(languages, id: \.self) { code in
+                        Text(Speaker.languageLabel(code)).tag(code as String?)
+                    }
+                }
                 Picker("Voice", selection: $m.voiceId) {
-                    Text("Default").tag(nil as String?)
+                    Text("Automatic").tag(nil as String?)
                     ForEach(voices, id: \.identifier) { voice in
-                        Text(Speaker.voiceLabel(voice)).tag(voice.identifier as String?)
+                        Text(voice.name).tag(voice.identifier as String?)
                     }
                 }
-            }
-            Section("Presets") {
-                Button {
-                    m.applyDefaultVoice()
-                } label: {
-                    HStack {
-                        Text("Default")
-                        Spacer()
-                        if m.activePreset == "Default" {
-                            Image(systemName: "checkmark")
-                                .foregroundStyle(.blue)
-                        }
-                    }
-                }
-                presetButton("Warm", m, pitch: 1.1, speed: 90)
-                presetButton("Bubbly", m, pitch: 1.3, speed: 105)
-                presetButton("Calm", m, pitch: 0.9, speed: 85)
             }
             Section("Sound") {
                 stepRow("Speech loudness", "\(Int(m.speechVolume * 100))%",
@@ -633,21 +673,6 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
-    }
-
-    private func presetButton(_ name: String, _ m: WatchModel, pitch: Float, speed: Float) -> some View {
-        Button {
-            m.applyPreset(name: name, pitch: pitch, speedPercent: speed)
-        } label: {
-            HStack {
-                Text(name)
-                Spacer()
-                if m.activePreset == name {
-                    Image(systemName: "checkmark")
-                        .foregroundStyle(.blue)
-                }
-            }
-        }
     }
 
     /// Marketing version and build number, for example "1.2.1 (60)".
