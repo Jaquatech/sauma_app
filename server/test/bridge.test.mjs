@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+
+const execFileAsync = promisify(execFile);
 import { loadConfig, getLanAddresses } from "../src/config.mjs";
 import { AntigravityLSClient } from "../src/lsClient.mjs";
 import { AttachmentStore } from "../src/attachments.mjs";
@@ -490,6 +494,31 @@ test("Sauma Bridge HTTP API, QR pairing exchange, SQLite delta sync, ACP runner 
   assert.match(qrPngRes.headers.get("content-type") || "", /image\/png/);
   const qrPngBuf = Buffer.from(await qrPngRes.arrayBuffer());
   assert.deepEqual(Array.from(qrPngBuf.subarray(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
+
+  const pairInfoRes = await fetch(`${baseUrl}/pair/info`);
+  assert.equal(pairInfoRes.status, 200);
+  const pairInfo = await pairInfoRes.json();
+  assert.equal(pairInfo.ok, true);
+  assert.equal(pairInfo.authToken, undefined);
+  assert.match(pairInfo.pairingUri, /^sauma:\/\/pair\?v=1&/);
+
+  const cliFallback = await execFileAsync(
+    process.execPath,
+    [path.resolve("server/src/index.mjs"), "--port", String(port)],
+    { timeout: 10000, env: { ...process.env, SAUMA_DATA_DIR: tmpDir } }
+  );
+  assert.match(cliFallback.stdout, /already running/);
+  assert.match(cliFallback.stdout, /sauma:\/\/pair\?/);
+  assert.ok(cliFallback.stdout.includes("█"));
+
+  const qrFlagFallback = await execFileAsync(
+    process.execPath,
+    [path.resolve("server/src/index.mjs"), "-generate-qr", "--port", String(port)],
+    { timeout: 10000, env: { ...process.env, SAUMA_DATA_DIR: tmpDir } }
+  );
+  assert.match(qrFlagFallback.stdout, /already running/);
+  assert.match(qrFlagFallback.stdout, /sauma:\/\/pair\?/);
+  assert.ok(qrFlagFallback.stdout.includes("█"));
 
   // 2. Protected route rejects missing token
   const unauthRes = await fetch(`${baseUrl}/api/status`);

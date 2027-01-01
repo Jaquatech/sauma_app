@@ -238,6 +238,32 @@ export function createBridgeServer({
     }
 
     try {
+      // Localhost pairing metadata JSON (loopback only, no authToken)
+      if (req.method === "GET" && pathname === "/pair/info") {
+        if (!isLoopbackRequest(req)) {
+          sendJson(res, 403, {
+            error: "Pairing info is only accessible from localhost (127.0.0.1)",
+          });
+          return;
+        }
+        const lanAddresses = getLanAddresses();
+        const pairingHosts = buildPairingHosts(lanAddresses, getCachedTailscaleStatus());
+        const actualPort = server.address()?.port || config.port;
+        const pairingUri = pairingManager.buildPairingUri({
+          host: pairingHosts.primary,
+          port: actualPort,
+          alternates: pairingHosts.alternates,
+        });
+        sendJson(res, 200, {
+          ok: true,
+          machineName: config.machineName,
+          port: actualPort,
+          serverFingerprint: config.serverFingerprint,
+          pairingUri,
+        });
+        return;
+      }
+
       // Localhost pairing QR PNG (loopback only)
       if (req.method === "GET" && pathname === "/pair/qr.png") {
         if (!isLoopbackRequest(req)) {

@@ -17,6 +17,14 @@ npx -y github:Jaquatech/sauma_app
 
 Scan the printed QR code inside **Sauma** on your iPhone via **Connect Computer (Scan QR)**.
 
+Lost the QR code or pairing another device while the bridge is already running? Reprint it anytime without restarting:
+
+```bash
+npx -y github:Jaquatech/sauma_app --generate-qr
+```
+
+*(You can also open **http://127.0.0.1:8787** in a browser on that computer.)*
+
 ### Option B — Auto-start inside Antigravity Desktop (Plugin Sidecar)
 
 Installing the Antigravity plugin sidecar runs `sauma-bridge` automatically alongside Antigravity Desktop with `--as-user` bubble sync so messages sent from your iPhone appear as real user bubbles on desktop.

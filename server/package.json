@@ -12,6 +12,7 @@
   },
   "scripts": {
     "start": "node src/index.mjs",
+    "qr": "node src/index.mjs --qr",
     "test": "node --test test/bridge.test.mjs"
   }
 }
