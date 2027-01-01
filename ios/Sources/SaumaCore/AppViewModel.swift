@@ -157,6 +157,36 @@ public final class AppViewModel {
         showSplashOverlay = false
     }
 
+    /// Re-reads preferences from `UserDefaults.standard` when returning from iOS System Settings (`Settings.bundle`).
+    public func reloadPreferencesFromDefaults() {
+        UserDefaults.standard.synchronize()
+        if let rawAppearance = UserDefaults.standard.string(forKey: "sauma.pref.appearance"),
+           let mode = AGAppearanceMode(rawValue: rawAppearance),
+           appearanceMode != mode {
+            appearanceMode = mode
+        }
+        if UserDefaults.standard.object(forKey: "sauma.pref.serifResponses") != nil {
+            let v = UserDefaults.standard.bool(forKey: "sauma.pref.serifResponses")
+            if useSerifResponses != v { useSerifResponses = v }
+        }
+        if UserDefaults.standard.object(forKey: "sauma.pref.desktopMode") != nil {
+            let v = UserDefaults.standard.bool(forKey: "sauma.pref.desktopMode")
+            if isDesktopMode != v { isDesktopMode = v }
+        }
+        if UserDefaults.standard.object(forKey: "sauma.pref.notifications") != nil {
+            let v = UserDefaults.standard.bool(forKey: "sauma.pref.notifications")
+            if notificationsEnabled != v { notificationsEnabled = v }
+        }
+        if UserDefaults.standard.object(forKey: "sauma.pref.stuckAlertsEnabled") != nil {
+            let v = UserDefaults.standard.bool(forKey: "sauma.pref.stuckAlertsEnabled")
+            if stuckAlertsEnabled != v { stuckAlertsEnabled = v }
+        }
+        if UserDefaults.standard.object(forKey: "sauma.pref.stuckThresholdSeconds") != nil {
+            let target = AGStuckThreshold.nearest(to: UserDefaults.standard.integer(forKey: "sauma.pref.stuckThresholdSeconds"))
+            if stuckThreshold != target { stuckThreshold = target }
+        }
+    }
+
     /// Only agents actually installed/running on the connected machine (falls back to all reported agents if none report `installed`).
     public var supportedAgentsOnMachine: [AGAgentInfo] {
         let installed = agents.filter { $0.installed }

@@ -103,6 +103,10 @@ jobs:
           node "$REPO_ROOT/scripts/asc-ci-signing.mjs" pre "$CERT_SNAPSHOT"
           trap 'node "$REPO_ROOT/scripts/asc-ci-signing.mjs" post "$CERT_SNAPSHOT" || true' EXIT
 
+          BUILD_NUMBER="$(node "$REPO_ROOT/scripts/asc-ci-signing.mjs" next-build "${{ github.run_number }}" | tail -n 1 | tr -d '[:space:]')"
+          if [ -z "$BUILD_NUMBER" ]; then BUILD_NUMBER="108"; fi
+          echo "Using TestFlight build number: $BUILD_NUMBER"
+
           cd ios
           xcodebuild -project Sauma.xcodeproj \
             -scheme Sauma \
@@ -111,7 +115,7 @@ jobs:
             -archivePath build/Sauma.xcarchive \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             CODE_SIGN_STYLE=Automatic \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \

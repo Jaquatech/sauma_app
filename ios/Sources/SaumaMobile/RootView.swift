@@ -6,6 +6,7 @@ import SaumaCore
 public struct RootView: View {
     @Bindable var viewModel: AppViewModel
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var showSidebarDrawer = false
     @State private var showConnectionSheet = false
@@ -255,6 +256,11 @@ public struct RootView: View {
         }
         .onOpenURL { url in
             viewModel.handleIncomingURL(url)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                viewModel.reloadPreferencesFromDefaults()
+            }
         }
         .task {
             viewModel.onConversationTurnCompleted = { conv in

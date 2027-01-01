@@ -44,6 +44,7 @@ targets:
     sources:
       - path: Sources/SaumaMobile
       - path: Assets.xcassets
+      - path: Settings.bundle
     dependencies:
       - target: SaumaCore
       - target: SaumaWatch

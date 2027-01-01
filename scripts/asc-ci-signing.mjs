@@ -96,17 +96,69 @@ async function listDevCerts(token) {
   return Array.isArray(json?.data) ? json.data : [];
 }
 
+async function listAppBuilds(token, appId = "6850374668") {
+  const json = await ascRequest(
+    "GET",
+    `/v1/builds?filter[app]=${encodeURIComponent(appId)}&sort=-uploadedDate&limit=200`,
+    token
+  );
+  return Array.isArray(json?.data) ? json.data : [];
+}
+
+function fallbackBuildNumber(runNumberArg) {
+  const runNum = Number.parseInt(String(runNumberArg || ""), 10);
+  if (Number.isFinite(runNum) && runNum > 0) {
+    return Math.max(108, 36 + runNum);
+  }
+  return 108;
+}
+
 async function main() {
   const mode = process.argv[2];
-  const snapshotPath = process.argv[3] || "/tmp/asc-pre-certs.json";
+  const arg3 = process.argv[3];
+  const snapshotPath = arg3 || "/tmp/asc-pre-certs.json";
   const keyId = process.env.ASC_KEY_ID;
   const issuerId = process.env.ASC_ISSUER_ID;
   const keyPath = process.env.ASC_KEY_PATH;
 
-  if (!mode || !["pre", "post"].includes(mode)) {
-    console.error("Usage: asc-ci-signing.mjs <pre|post> [snapshotPath]");
+  if (!mode || !["pre", "post", "next-build"].includes(mode)) {
+    console.error("Usage: asc-ci-signing.mjs <pre|post|next-build> [arg]");
     process.exit(1);
   }
+
+  if (mode === "next-build") {
+    const fallback = fallbackBuildNumber(arg3);
+    if (!keyId || !issuerId || !keyPath || !fs.existsSync(keyPath)) {
+      console.error(`[asc-ci-signing] Missing ASC credentials; using fallback build ${fallback}.`);
+      process.stdout.write(`${fallback}\n`);
+      return;
+    }
+    try {
+      const privateKeyPem = fs.readFileSync(keyPath, "utf8");
+      const token = createAscJwt({ keyId, issuerId, privateKeyPem });
+      const appId = process.env.ASC_APP_ID || "6850374668";
+      const builds = await listAppBuilds(token, appId);
+      let highest = 107;
+      for (const b of builds) {
+        const n = Number.parseInt(String(b?.attributes?.version || ""), 10);
+        if (Number.isFinite(n) && n > highest) {
+          highest = n;
+        }
+      }
+      const next = highest + 1;
+      console.error(
+        `[asc-ci-signing] Found ${builds.length} ASC build(s) (highest=${highest}) -> next=${next}`
+      );
+      process.stdout.write(`${next}\n`);
+    } catch (err) {
+      console.error(
+        `[asc-ci-signing] Failed querying ASC builds (${err.message}); using fallback ${fallback}.`
+      );
+      process.stdout.write(`${fallback}\n`);
+    }
+    return;
+  }
+
   if (!keyId || !issuerId || !keyPath || !fs.existsSync(keyPath)) {
     console.log("[asc-ci-signing] Missing ASC credentials; skipping.");
     return;
