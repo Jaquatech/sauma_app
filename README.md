@@ -20,7 +20,7 @@ Scan the printed QR code inside **Sauma** on your iPhone via **Connect Computer 
 Lost the QR code or pairing another device while the bridge is already running? Reprint it anytime without restarting:
 
 ```bash
-npx -y github:Jaquatech/sauma_app --generate-qr
+npx -y github:Jaquatech/sauma_app -qr
 ```
 
 *(You can also open **http://127.0.0.1:8787** in a browser on that computer.)*
