@@ -154,6 +154,8 @@ public final class ConnectionStore: @unchecked Sendable {
         "sauma.pref.appearance",
         "sauma.pref.desktopMode",
         "sauma.pref.notifications",
+        "sauma.pref.stuckAlertsEnabled",
+        "sauma.pref.stuckThresholdSeconds",
         "sauma.pref.serifResponses",
         "sauma.pref.defaultModel",
         "sauma.pref.defaultEffort",

@@ -260,6 +260,9 @@ public struct RootView: View {
             viewModel.onConversationTurnCompleted = { conv in
                 NotificationFeedbackManager.notifyTurnCompleted(conversation: conv)
             }
+            viewModel.onConversationStuck = { conv, idleSeconds in
+                NotificationFeedbackManager.notifyAgentStuck(conversation: conv, idleSeconds: idleSeconds)
+            }
             NotificationFeedbackManager.requestPermissionIfNeeded()
             if viewModel.activeProfile != nil {
                 await viewModel.connectAndRefresh()

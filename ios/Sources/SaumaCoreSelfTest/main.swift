@@ -191,6 +191,41 @@ struct SaumaCoreSelfTest {
             try expect(store.loadActiveProfileID() == nil, "Active profile ID must be nil after wipe")
             try expect(store.loadHostSettingsSnapshot() == nil, "SaumaVault must be deleted after wipe")
             try expect(isolatedDefaults.object(forKey: "sauma.pref.serifResponses") == nil, "Pref keys must be removed after wipe")
+            try expect(isolatedDefaults.object(forKey: "sauma.pref.stuckAlertsEnabled") == nil, "Stuck alert pref must be removed after wipe")
+            try expect(isolatedDefaults.object(forKey: "sauma.pref.stuckThresholdSeconds") == nil, "Stuck threshold pref must be removed after wipe")
+        }
+
+        await run("stuckThresholdAndActivityFingerprint") {
+            try expect(AGStuckThreshold.nearest(to: 0) == .sec90, "Expected default 90s for 0")
+            try expect(AGStuckThreshold.nearest(to: 40) == .sec30, "Expected 30s nearest to 40")
+            try expect(AGStuckThreshold.nearest(to: 250) == .sec300, "Expected 300s nearest to 250")
+            try expect(AGStuckThreshold.formatDuration(45) == "45s", "Unexpected 45s format")
+            try expect(AGStuckThreshold.formatDuration(60) == "1m", "Unexpected 60s format")
+            try expect(AGStuckThreshold.formatDuration(95) == "1m 35s", "Unexpected 95s format")
+
+            let conv = AGConversation(
+                id: "acp_123",
+                state: AGConversationState(summary: "Test", runState: "RUN_STATE_RUNNING")
+            )
+            let snapA = ConversationSnapshot(
+                conversation: conv,
+                messages: [AGMessage(id: "m1", stepIndex: 0, role: "assistant", text: "hi", isComplete: false)],
+                seq: 1
+            )
+            let snapB = ConversationSnapshot(
+                conversation: conv,
+                messages: [AGMessage(id: "m1", stepIndex: 0, role: "assistant", text: "hello", isComplete: false)],
+                seq: 2
+            )
+            let fpA = await MainActor.run { AppViewModel.activityFingerprint(for: snapA) }
+            let fpB = await MainActor.run { AppViewModel.activityFingerprint(for: snapB) }
+            try expect(fpA != fpB, "Expected activity fingerprint to change when text/seq changes")
+
+            let legacyJSON = """
+            {"exportedAt":"2026-12-21T12:00:00Z","appVersion":"1.2.1","appearanceMode":"dark","useSerifResponses":false,"isDesktopMode":false,"notificationsEnabled":true,"selectedModel":"default","selectedEffort":"auto","profiles":[]}
+            """
+            let decoded = try JSONDecoder().decode(LocalSettingsBackup.self, from: Data(legacyJSON.utf8))
+            try expect(decoded.stuckAlertsEnabled == nil && decoded.stuckThresholdSeconds == nil, "Legacy backup should decode with nil stuck fields")
         }
 
         await run("liveBridgeEndToEnd") {

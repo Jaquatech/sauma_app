@@ -89,7 +89,9 @@ final class WatchRelay: NSObject, WCSessionDelegate, @unchecked Sendable {
             return WatchRelayReply(
                 ok: true,
                 agents: agents.filter { $0.isUsable }.map { WatchAgent(id: $0.id, name: $0.name) },
-                projects: projects.map { WatchProject(id: $0.id, name: $0.name, agentId: $0.agentId) }
+                projects: projects.map { WatchProject(id: $0.id, name: $0.name, agentId: $0.agentId) },
+                stuckAlertsEnabled: vm.stuckAlertsEnabled,
+                stuckThresholdSeconds: vm.stuckThreshold.rawValue
             )
 
         case .recent:
@@ -115,7 +117,10 @@ final class WatchRelay: NSObject, WCSessionDelegate, @unchecked Sendable {
                 ok: true,
                 conversationId: id,
                 isRunning: snapshot.conversation.isRunning,
-                messages: Array(messages)
+                messages: Array(messages),
+                stuckAlertsEnabled: vm.stuckAlertsEnabled,
+                stuckThresholdSeconds: vm.stuckThreshold.rawValue,
+                activityKey: AppViewModel.activityFingerprint(for: snapshot)
             )
 
         case .send:
@@ -133,6 +138,29 @@ final class WatchRelay: NSObject, WCSessionDelegate, @unchecked Sendable {
                 prompt: prompt
             )
             return WatchRelayReply(ok: true, conversationId: conversation.id)
+
+        case .cancel:
+            guard let id = request.conversationId, !id.isEmpty else { throw RelayError.missing("conversation") }
+            let res = try await client.cancelConversation(id: id)
+            return WatchRelayReply(
+                ok: true,
+                conversationId: id,
+                isRunning: false,
+                cancelled: res.cancelled
+            )
+
+        case .setStuckPrefs:
+            if let enabled = request.stuckAlertsEnabled {
+                vm.stuckAlertsEnabled = enabled
+            }
+            if let seconds = request.stuckThresholdSeconds {
+                vm.stuckThreshold = AGStuckThreshold.nearest(to: seconds)
+            }
+            return WatchRelayReply(
+                ok: true,
+                stuckAlertsEnabled: vm.stuckAlertsEnabled,
+                stuckThresholdSeconds: vm.stuckThreshold.rawValue
+            )
         }
     }
 }

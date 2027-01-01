@@ -61,16 +61,41 @@ public final class AppViewModel {
     public var notificationsEnabled: Bool = true {
         didSet { UserDefaults.standard.set(notificationsEnabled, forKey: "sauma.pref.notifications") }
     }
+    public var stuckAlertsEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(stuckAlertsEnabled, forKey: "sauma.pref.stuckAlertsEnabled") }
+    }
+    public var stuckThreshold: AGStuckThreshold = .sec90 {
+        didSet {
+            UserDefaults.standard.set(stuckThreshold.rawValue, forKey: "sauma.pref.stuckThresholdSeconds")
+            if activeSnapshot?.conversation.isRunning == true {
+                isCurrentTurnStuck = activeTurnIdleSeconds >= stuckThreshold.rawValue
+            }
+        }
+    }
+
+    // Active turn watchdog state
+    public var activeTurnElapsedSeconds: Int = 0
+    public var activeTurnIdleSeconds: Int = 0
+    public var isCurrentTurnStuck: Bool = false
+    public var isStoppingTurn: Bool = false
 
     public var showSplashOverlay: Bool = false
     public var clientLogs: [AGDiagnosticLogEntry] = []
     public var latestSeqByConversation: [String: Int] = [:]
     public var onConversationTurnCompleted: ((AGConversation) -> Void)?
+    public var onConversationStuck: ((AGConversation, Int) -> Void)?
 
     private let store: ConnectionStore
     private var apiClient: SaumaAPIClient?
     private var networkWatcher: NetworkWatcher?
     private var streamTask: Task<Void, Never>?
+    private var watchdogTask: Task<Void, Never>?
+    private var watchdogConversationId: String?
+    private var turnStartedAt: Date?
+    private var lastOutputAt: Date?
+    private var lastActivityFingerprint: String?
+    private var hasVerifiedAtThreshold = false
+    private var hasNotifiedStuck = false
     private var lastRunStates: [String: String] = [:]
     private var demoSnapshots: [String: ConversationSnapshot] = [:]
 
@@ -84,6 +109,13 @@ public final class AppViewModel {
         self.isDesktopMode = UserDefaults.standard.bool(forKey: "sauma.pref.desktopMode")
         if UserDefaults.standard.object(forKey: "sauma.pref.notifications") != nil {
             self.notificationsEnabled = UserDefaults.standard.bool(forKey: "sauma.pref.notifications")
+        }
+        if UserDefaults.standard.object(forKey: "sauma.pref.stuckAlertsEnabled") != nil {
+            self.stuckAlertsEnabled = UserDefaults.standard.bool(forKey: "sauma.pref.stuckAlertsEnabled")
+        }
+        if UserDefaults.standard.object(forKey: "sauma.pref.stuckThresholdSeconds") != nil {
+            let savedSec = UserDefaults.standard.integer(forKey: "sauma.pref.stuckThresholdSeconds")
+            self.stuckThreshold = AGStuckThreshold.nearest(to: savedSec)
         }
         if let savedAgent = UserDefaults.standard.string(forKey: "sauma.pref.selectedAgentId"), !savedAgent.isEmpty {
             self.selectedAgentId = savedAgent
@@ -605,6 +637,7 @@ public final class AppViewModel {
                         latestSeqByConversation[id] = s
                     }
                     activeSnapshot = snapshot
+                    updateWatchdog(for: snapshot)
                 }
             } catch {
                 actionError = error.localizedDescription
@@ -630,6 +663,7 @@ public final class AppViewModel {
                     lastRunStates[id] = newRunState
                 }
                 activeSnapshot = snapshot
+                updateWatchdog(for: snapshot)
                 if let idx = conversations.firstIndex(where: { $0.id == snapshot.conversation.id }) {
                     conversations[idx] = snapshot.conversation
                 }
@@ -662,6 +696,193 @@ public final class AppViewModel {
     public func stopStream() {
         streamTask?.cancel()
         streamTask = nil
+        resetWatchdog()
+    }
+
+    public static func activityFingerprint(for snapshot: ConversationSnapshot) -> String {
+        let last = snapshot.messages.last
+        let toolSummary = last?.toolCalls.last?.summary ?? ""
+        return [
+            String(snapshot.seq ?? 0),
+            String(snapshot.messages.count),
+            last?.id ?? "",
+            String(last?.text.count ?? 0),
+            String(last?.thinking?.count ?? 0),
+            String(last?.toolCalls.count ?? 0),
+            toolSummary,
+            (last?.isComplete ?? true) ? "1" : "0",
+            String(snapshot.artifacts.count),
+        ].joined(separator: "|")
+    }
+
+    public func canStopRemotely(_ conversation: AGConversation?) -> Bool {
+        if isDemoMode { return true }
+        guard let conversation else { return false }
+        return conversation.id.hasPrefix("acp_")
+            || conversation.id.hasPrefix("claude_")
+            || conversation.agentId == "claude-code"
+    }
+
+    private func resetWatchdog() {
+        watchdogTask?.cancel()
+        watchdogTask = nil
+        watchdogConversationId = nil
+        turnStartedAt = nil
+        lastOutputAt = nil
+        lastActivityFingerprint = nil
+        hasVerifiedAtThreshold = false
+        hasNotifiedStuck = false
+        activeTurnElapsedSeconds = 0
+        activeTurnIdleSeconds = 0
+        isCurrentTurnStuck = false
+    }
+
+    private func updateWatchdog(for snapshot: ConversationSnapshot) {
+        guard snapshot.conversation.isRunning else {
+            resetWatchdog()
+            return
+        }
+        let convId = snapshot.conversation.id
+        let fp = Self.activityFingerprint(for: snapshot)
+        let now = Date()
+
+        if watchdogConversationId != convId || turnStartedAt == nil {
+            watchdogConversationId = convId
+            turnStartedAt = now
+            lastOutputAt = now
+            lastActivityFingerprint = fp
+            hasVerifiedAtThreshold = false
+            hasNotifiedStuck = false
+            activeTurnElapsedSeconds = 0
+            activeTurnIdleSeconds = 0
+            isCurrentTurnStuck = false
+        } else if lastActivityFingerprint != fp {
+            lastActivityFingerprint = fp
+            lastOutputAt = now
+            hasVerifiedAtThreshold = false
+            hasNotifiedStuck = false
+            activeTurnIdleSeconds = 0
+            isCurrentTurnStuck = false
+        }
+
+        if watchdogTask == nil {
+            watchdogTask = Task { @MainActor [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    guard let self, !Task.isCancelled else { break }
+                    await self.tickWatchdog()
+                }
+            }
+        }
+    }
+
+    private func tickWatchdog() async {
+        guard let convId = watchdogConversationId,
+              selectedConversationId == convId,
+              let snapshot = activeSnapshot,
+              snapshot.conversation.isRunning,
+              let started = turnStartedAt,
+              let lastOut = lastOutputAt else {
+            resetWatchdog()
+            return
+        }
+
+        let now = Date()
+        activeTurnElapsedSeconds = max(0, Int(now.timeIntervalSince(started)))
+        let idle = max(0, Int(now.timeIntervalSince(lastOut)))
+        activeTurnIdleSeconds = idle
+
+        guard idle >= stuckThreshold.rawValue else {
+            isCurrentTurnStuck = false
+            return
+        }
+
+        // Before alarming, verify once against the bridge in case SSE silently dropped.
+        if !isDemoMode && !hasVerifiedAtThreshold, let client = apiClient {
+            hasVerifiedAtThreshold = true
+            if let fresh = try? await client.getConversationDetail(id: convId),
+               selectedConversationId == convId {
+                let prevRunState = lastRunStates[convId]
+                let newRunState = fresh.conversation.state?.runState
+                let freshFp = Self.activityFingerprint(for: fresh)
+                if let s = fresh.seq {
+                    latestSeqByConversation[convId] = s
+                }
+                if let newRunState {
+                    lastRunStates[convId] = newRunState
+                }
+                activeSnapshot = fresh
+                if let idx = conversations.firstIndex(where: { $0.id == fresh.conversation.id }) {
+                    conversations[idx] = fresh.conversation
+                }
+                if !fresh.conversation.isRunning {
+                    if prevRunState == "RUN_STATE_RUNNING", notificationsEnabled {
+                        recordClientLog("INFO", "Agent finished turn in '\(fresh.conversation.displayTitle)'")
+                        onConversationTurnCompleted?(fresh.conversation)
+                    }
+                    resetWatchdog()
+                    return
+                }
+                if freshFp != lastActivityFingerprint {
+                    updateWatchdog(for: fresh)
+                    return
+                }
+            }
+        }
+
+        isCurrentTurnStuck = true
+        if stuckAlertsEnabled && !hasNotifiedStuck {
+            hasNotifiedStuck = true
+            recordClientLog("WARN", "Agent may be stuck in '\(snapshot.conversation.displayTitle)' (no output for \(idle)s)")
+            onConversationStuck?(snapshot.conversation, idle)
+        }
+    }
+
+    public func refreshActiveConversationNow() async {
+        guard let convId = selectedConversationId else { return }
+        if isDemoMode { return }
+        guard let client = apiClient else { return }
+        do {
+            let fresh = try await client.getConversationDetail(id: convId)
+            guard selectedConversationId == convId else { return }
+            if let s = fresh.seq {
+                latestSeqByConversation[convId] = s
+            }
+            if let rs = fresh.conversation.state?.runState {
+                lastRunStates[convId] = rs
+            }
+            activeSnapshot = fresh
+            if let idx = conversations.firstIndex(where: { $0.id == fresh.conversation.id }) {
+                conversations[idx] = fresh.conversation
+            }
+            updateWatchdog(for: fresh)
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    public func stopActiveTurn() async {
+        guard let convId = selectedConversationId else { return }
+        if isDemoMode {
+            resetWatchdog()
+            return
+        }
+        guard let client = apiClient else { return }
+        isStoppingTurn = true
+        actionError = nil
+        defer { isStoppingTurn = false }
+        do {
+            let res = try await client.cancelConversation(id: convId)
+            if res.desktopManaged == true, let msg = res.message {
+                actionError = msg
+            } else {
+                recordClientLog("INFO", "Requested stop for '\(activeSnapshot?.conversation.displayTitle ?? convId)'")
+                resetWatchdog()
+                await refreshActiveConversationNow()
+            }
+        } catch {
+            actionError = error.localizedDescription
+        }
     }
 
     public func addPendingAttachment(filename: String, mimeType: String, data: Data) {
@@ -816,12 +1037,14 @@ public final class AppViewModel {
                         updateTime: ISO8601DateFormatter().string(from: Date())
                     )
                 )
-                activeSnapshot = ConversationSnapshot(
+                let optimisticSnap = ConversationSnapshot(
                     conversation: updatedConv,
                     messages: snap.messages + [optimisticMsg],
                     artifacts: snap.artifacts,
                     seq: snap.seq
                 )
+                activeSnapshot = optimisticSnap
+                updateWatchdog(for: optimisticSnap)
             }
             draftPrompt = ""
             pendingAttachments = []
@@ -1004,6 +1227,8 @@ public final class AppViewModel {
             useSerifResponses: useSerifResponses,
             isDesktopMode: isDesktopMode,
             notificationsEnabled: notificationsEnabled,
+            stuckAlertsEnabled: stuckAlertsEnabled,
+            stuckThresholdSeconds: stuckThreshold.rawValue,
             selectedModel: selectedModel.rawValue,
             selectedEffort: selectedEffort,
             selectedAgentId: selectedAgentId,
@@ -1020,6 +1245,12 @@ public final class AppViewModel {
         useSerifResponses = backup.useSerifResponses
         isDesktopMode = backup.isDesktopMode
         notificationsEnabled = backup.notificationsEnabled
+        if let enabled = backup.stuckAlertsEnabled {
+            stuckAlertsEnabled = enabled
+        }
+        if let sec = backup.stuckThresholdSeconds {
+            stuckThreshold = AGStuckThreshold.nearest(to: sec)
+        }
         selectedModel = AGModelOption(rawValue: backup.selectedModel) ?? .defaultModel
         selectedEffort = backup.selectedEffort
         if let agent = backup.selectedAgentId, !agent.isEmpty {
@@ -1073,6 +1304,8 @@ public final class AppViewModel {
         useSerifResponses = false
         isDesktopMode = false
         notificationsEnabled = true
+        stuckAlertsEnabled = true
+        stuckThreshold = .sec90
         selectedModel = .defaultModel
         selectedEffort = .auto
         showSplashOverlay = false

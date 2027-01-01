@@ -80,17 +80,76 @@ struct ChatDetailView: View {
     }
 
     private var runningBanner: some View {
-        HStack(spacing: 8) {
-            ProgressView()
-                .scaleEffect(0.8)
-            Text("Agent is working on your machine…")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        let isStuck = viewModel.isCurrentTurnStuck
+        let canStop = viewModel.canStopRemotely(conversation)
+        return HStack(spacing: 10) {
+            if isStuck {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("No output for \(AGStuckThreshold.formatDuration(viewModel.activeTurnIdleSeconds)) — agent may be stuck")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text("Check desktop prompt, refresh, or stop")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                ProgressView()
+                    .scaleEffect(0.8)
+                Text("Agent is working on your machine…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if viewModel.activeTurnElapsedSeconds > 0 {
+                    Text(AGStuckThreshold.formatDuration(viewModel.activeTurnElapsedSeconds))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary.opacity(0.85))
+                }
+            }
             Spacer()
+            if isStuck {
+                Button {
+                    Task { await viewModel.refreshActiveConversationNow() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .padding(6)
+                        .background(ClaudeTheme.userBubble(colorScheme))
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Refresh")
+            }
+            if canStop {
+                Button {
+                    Task { await viewModel.stopActiveTurn() }
+                } label: {
+                    HStack(spacing: 4) {
+                        if viewModel.isStoppingTurn {
+                            ProgressView()
+                                .scaleEffect(0.65)
+                        } else {
+                            Image(systemName: "stop.fill")
+                                .font(.system(size: 9))
+                        }
+                        Text("Stop")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(isStuck ? .white : .red)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(isStuck ? Color.red : Color.red.opacity(0.14))
+                    .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(viewModel.isStoppingTurn)
+            }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 6)
-        .background(ClaudeTheme.accent.opacity(0.10))
+        .padding(.vertical, isStuck ? 8 : 6)
+        .background(isStuck ? Color.orange.opacity(0.15) : ClaudeTheme.accent.opacity(0.10))
     }
 
     private var messageTimeline: some View {

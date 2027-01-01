@@ -399,17 +399,80 @@ public struct ConversationSnapshot: Codable, Sendable, Equatable {
     public let messages: [AGMessage]
     public let artifacts: [AGArtifact]
     public let seq: Int?
+    public let lastActivityAt: String?
 
     public init(
         conversation: AGConversation,
         messages: [AGMessage],
         artifacts: [AGArtifact] = [],
-        seq: Int? = nil
+        seq: Int? = nil,
+        lastActivityAt: String? = nil
     ) {
         self.conversation = conversation
         self.messages = messages
         self.artifacts = artifacts
         self.seq = seq
+        self.lastActivityAt = lastActivityAt
+    }
+}
+
+public struct CancelConversationResponse: Codable, Sendable, Equatable {
+    public let ok: Bool
+    public let cancelled: Bool?
+    public let desktopManaged: Bool?
+    public let message: String?
+
+    public init(ok: Bool, cancelled: Bool? = nil, desktopManaged: Bool? = nil, message: String? = nil) {
+        self.ok = ok
+        self.cancelled = cancelled
+        self.desktopManaged = desktopManaged
+        self.message = message
+    }
+}
+
+public enum AGStuckThreshold: Int, CaseIterable, Identifiable, Sendable, Codable {
+    case sec30 = 30
+    case sec60 = 60
+    case sec90 = 90
+    case sec120 = 120
+    case sec180 = 180
+    case sec300 = 300
+
+    public var id: Int { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .sec30: return "30 sec (Fast machine)"
+        case .sec60: return "1 min"
+        case .sec90: return "90 sec (Default)"
+        case .sec120: return "2 min"
+        case .sec180: return "3 min"
+        case .sec300: return "5 min (Heavy builds)"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .sec30: return "30s"
+        case .sec60: return "1m"
+        case .sec90: return "90s"
+        case .sec120: return "2m"
+        case .sec180: return "3m"
+        case .sec300: return "5m"
+        }
+    }
+
+    public static func nearest(to seconds: Int) -> AGStuckThreshold {
+        guard seconds > 0 else { return .sec90 }
+        return allCases.min(by: { abs($0.rawValue - seconds) < abs($1.rawValue - seconds) }) ?? .sec90
+    }
+
+    public static func formatDuration(_ seconds: Int) -> String {
+        let clamped = max(0, seconds)
+        if clamped < 60 { return "\(clamped)s" }
+        let mins = clamped / 60
+        let secs = clamped % 60
+        return secs == 0 ? "\(mins)m" : "\(mins)m \(secs)s"
     }
 }
 
@@ -708,6 +771,8 @@ public struct LocalSettingsBackup: Codable, Sendable, Equatable {
     public let useSerifResponses: Bool
     public let isDesktopMode: Bool
     public let notificationsEnabled: Bool
+    public let stuckAlertsEnabled: Bool?
+    public let stuckThresholdSeconds: Int?
     public let selectedModel: String
     public let selectedEffort: AGReasoningEffort
     public let selectedAgentId: String?
@@ -722,6 +787,8 @@ public struct LocalSettingsBackup: Codable, Sendable, Equatable {
         useSerifResponses: Bool,
         isDesktopMode: Bool,
         notificationsEnabled: Bool,
+        stuckAlertsEnabled: Bool? = nil,
+        stuckThresholdSeconds: Int? = nil,
         selectedModel: String,
         selectedEffort: AGReasoningEffort,
         selectedAgentId: String? = nil,
@@ -735,6 +802,8 @@ public struct LocalSettingsBackup: Codable, Sendable, Equatable {
         self.useSerifResponses = useSerifResponses
         self.isDesktopMode = isDesktopMode
         self.notificationsEnabled = notificationsEnabled
+        self.stuckAlertsEnabled = stuckAlertsEnabled
+        self.stuckThresholdSeconds = stuckThresholdSeconds
         self.selectedModel = selectedModel
         self.selectedEffort = selectedEffort
         self.selectedAgentId = selectedAgentId

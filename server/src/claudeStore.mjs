@@ -926,6 +926,37 @@ export class ClaudeStore {
     return { ok: true, mode: "claude-resume" };
   }
 
+  cancelRun(convId) {
+    const proc = this.activeRuns.get(convId);
+    if (!proc) {
+      return { ok: true, cancelled: false };
+    }
+    this.activeRuns.delete(convId);
+    if (process.platform === "win32" && proc.pid) {
+      try {
+        spawn("taskkill", ["/PID", String(proc.pid), "/T", "/F"], {
+          windowsHide: true,
+          stdio: "ignore",
+        });
+      } catch {
+        // fall through to proc.kill
+      }
+      try {
+        proc.kill();
+      } catch {
+        // ignore
+      }
+    } else {
+      try {
+        proc.kill("SIGTERM");
+      } catch {
+        // ignore
+      }
+    }
+    this.logBuffer?.push("INFO", `Cancelled Claude run for ${convId}`);
+    return { ok: true, cancelled: true };
+  }
+
   shutdown() {
     for (const proc of this.activeRuns.values()) {
       try {

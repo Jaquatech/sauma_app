@@ -34,6 +34,9 @@ rl.on("line", (line) => {
   }
   if (msg.method === "session/prompt") {
     const text = msg.params?.prompt?.[0]?.text || "";
+    if (text === "hang-forever") {
+      return;
+    }
     send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "mock-remote-1", update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Thinking about request..." } } } });
     send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "mock-remote-1", update: { sessionUpdate: "tool_call", toolCallId: "tc1", title: "read_file", kind: "read", status: "completed" } } });
     send({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "mock-remote-1", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Hello from mock ACP! " } } } });
@@ -582,6 +585,50 @@ test("Sauma Bridge HTTP API, QR pairing exchange, SQLite delta sync, ACP runner 
   assert.equal(acpDetail.messages[1].toolCalls.length, 1);
   assert.equal(acpDetail.messages[1].toolCalls[0].name, "read_file");
   assert.ok(acpDetail.seq >= 1);
+  assert.ok(typeof acpDetail.lastActivityAt === "string" && acpDetail.lastActivityAt.length > 0);
+
+  // Cancel endpoint stops a hanging ACP turn cleanly and marks desktop conversations accordingly
+  const hangRes = await fetch(`${baseUrl}/api/conversations`, {
+    method: "POST",
+    headers: { ...authHeaders, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      agentId: "mock-acp",
+      title: "ACP Hang Session",
+      prompt: "hang-forever",
+    }),
+  });
+  assert.equal(hangRes.status, 201);
+  const { conversation: hangConv } = await hangRes.json();
+  await new Promise((r2) => setTimeout(r2, 150));
+
+  const cancelAcpRes = await fetch(`${baseUrl}/api/conversations/${hangConv.id}/cancel`, {
+    method: "POST",
+    headers: authHeaders,
+  });
+  assert.equal(cancelAcpRes.status, 200);
+  const cancelAcpJson = await cancelAcpRes.json();
+  assert.equal(cancelAcpJson.ok, true);
+  assert.equal(cancelAcpJson.cancelled, true);
+
+  const afterCancelRes = await fetch(`${baseUrl}/api/conversations/${hangConv.id}`, {
+    headers: authHeaders,
+  });
+  const afterCancel = await afterCancelRes.json();
+  assert.equal(afterCancel.conversation.state.runState, "RUN_STATE_IDLE");
+  assert.match(afterCancel.messages[afterCancel.messages.length - 1].text, /Stopped from Sauma/);
+  await fetch(`${baseUrl}/api/conversations/${hangConv.id}`, {
+    method: "DELETE",
+    headers: authHeaders,
+  });
+
+  const cancelDesktopRes = await fetch(`${baseUrl}/api/conversations/desktop-conv-1/cancel`, {
+    method: "POST",
+    headers: authHeaders,
+  });
+  assert.equal(cancelDesktopRes.status, 200);
+  const cancelDesktopJson = await cancelDesktopRes.json();
+  assert.equal(cancelDesktopJson.ok, true);
+  assert.equal(cancelDesktopJson.desktopManaged, true);
 
   // Delta sync afterSeq=0 returns events; afterSeq=latestSeq returns empty
   const evRes = await fetch(`${baseUrl}/api/conversations/${acpConv.id}/events?afterSeq=0`, {

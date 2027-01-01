@@ -381,6 +381,17 @@ public actor SaumaAPIClient {
         _ = try await perform(req, as: OKResponse.self)
     }
 
+    public func cancelConversation(id: String) async throws -> CancelConversationResponse {
+        struct EmptyPayload: Encodable {}
+        let safeID = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        let req = try makeJSONRequest(
+            path: "/api/conversations/\(safeID)/cancel",
+            method: "POST",
+            body: EmptyPayload()
+        )
+        return try await perform(req, as: CancelConversationResponse.self)
+    }
+
     public func sendMessage(
         conversationId: String,
         prompt: String,

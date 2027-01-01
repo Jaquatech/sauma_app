@@ -167,6 +167,9 @@ export function createBridgeServer({
         : null,
     });
   const resolvedGrokbotStore = grokbotStore || new GrokbotStore({ logBuffer });
+  const resolveLastActivityAt = (convId, conversation) =>
+    syncDb.getLastActivityAt(convId) || conversation?.state?.updateTime || null;
+
   const buildCliAgentWorkspaceProjects = async (baseProjects) => {
     const detected = await detectAgents({ lsClient: null, customAgents });
     const genericCliAgents = detected.agents.filter(
@@ -907,6 +910,7 @@ export function createBridgeServer({
                   messages: detail.messages,
                   artifacts: [],
                   seq,
+                  lastActivityAt: resolveLastActivityAt(convId, detail.conversation),
                 });
               }
             } catch (err) {
@@ -955,6 +959,7 @@ export function createBridgeServer({
                 messages,
                 artifacts: [],
                 seq,
+                lastActivityAt: resolveLastActivityAt(convId, conversation),
               });
             }
           };
@@ -986,6 +991,7 @@ export function createBridgeServer({
               messages,
               artifacts: [],
               seq,
+              lastActivityAt: resolveLastActivityAt(convId, conversation),
             });
           };
           sendAcpSnapshot();
@@ -1047,6 +1053,7 @@ export function createBridgeServer({
               messages,
               artifacts,
               seq,
+              lastActivityAt: resolveLastActivityAt(convId, cachedConversation),
             });
           }
         };
@@ -1064,6 +1071,28 @@ export function createBridgeServer({
           closed = true;
           clearInterval(pollTimer);
           clearInterval(heartbeatTimer);
+        });
+        return;
+      }
+
+      // POST /api/conversations/:id/cancel
+      const cancelMatch = pathname.match(/^\/api\/conversations\/([A-Za-z0-9_-]+)\/cancel$/);
+      if (req.method === "POST" && cancelMatch) {
+        const convId = cancelMatch[1];
+        if (AcpManager.isAcpSessionId(convId)) {
+          sendJson(res, 200, resolvedAcpManager.cancelTurn(convId));
+          return;
+        }
+        if (ClaudeStore.isClaudeSessionId(convId)) {
+          sendJson(res, 200, resolvedClaudeStore.cancelRun(convId));
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          cancelled: false,
+          desktopManaged: true,
+          message:
+            "This agent runs inside its desktop window; stop or approve it on your computer.",
         });
         return;
       }
@@ -1136,7 +1165,13 @@ export function createBridgeServer({
             }
             const messages = syncDb.getMessages(convId);
             const seq = syncDb.getLatestSeq(convId);
-            sendJson(res, 200, { conversation, messages, artifacts: [], seq });
+            sendJson(res, 200, {
+              conversation,
+              messages,
+              artifacts: [],
+              seq,
+              lastActivityAt: resolveLastActivityAt(convId, conversation),
+            });
             return;
           }
           if (isClaude) {
@@ -1147,7 +1182,13 @@ export function createBridgeServer({
             }
             const messages = resolvedClaudeStore.parseMessages(convId);
             const seq = syncDb.syncTranscriptSnapshot(convId, conversation, messages);
-            sendJson(res, 200, { conversation, messages, artifacts: [], seq });
+            sendJson(res, 200, {
+              conversation,
+              messages,
+              artifacts: [],
+              seq,
+              lastActivityAt: resolveLastActivityAt(convId, conversation),
+            });
             return;
           }
           if (isGrokbot) {
@@ -1166,6 +1207,7 @@ export function createBridgeServer({
               messages: detail.messages,
               artifacts: [],
               seq,
+              lastActivityAt: resolveLastActivityAt(convId, detail.conversation),
             });
             return;
           }
@@ -1173,7 +1215,13 @@ export function createBridgeServer({
           const messages = parseTranscript(convId, brainRoot);
           const artifacts = listArtifacts(convId, brainRoot);
           const seq = syncDb.syncTranscriptSnapshot(convId, conversation, messages);
-          sendJson(res, 200, { conversation, messages, artifacts, seq });
+          sendJson(res, 200, {
+            conversation,
+            messages,
+            artifacts,
+            seq,
+            lastActivityAt: resolveLastActivityAt(convId, conversation),
+          });
           return;
         }
 

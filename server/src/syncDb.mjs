@@ -439,6 +439,27 @@ export class SaumaSyncDB {
     return maxSeq;
   }
 
+  getLastActivityAt(sessionId) {
+    if (this.db) {
+      const evRow = this.db
+        .prepare(
+          "SELECT created_at FROM sync_events WHERE session_id = ? ORDER BY seq DESC LIMIT 1"
+        )
+        .get(sessionId);
+      if (evRow?.created_at) return evRow.created_at;
+      const sessRow = this.db
+        .prepare("SELECT updated_at FROM sessions WHERE id = ?")
+        .get(sessionId);
+      return sessRow?.updated_at || null;
+    }
+    let latest = null;
+    for (const ev of this._memEvents) {
+      if (ev.session_id === sessionId) latest = ev.created_at;
+    }
+    if (latest) return latest;
+    return this._memSessions.get(sessionId)?.updated_at || null;
+  }
+
   getEventsAfter(sessionId, afterSeq = 0, limit = 500) {
     const safeAfter = Math.max(0, Number(afterSeq) || 0);
     const safeLimit = Math.min(Math.max(1, Number(limit) || 500), 1000);

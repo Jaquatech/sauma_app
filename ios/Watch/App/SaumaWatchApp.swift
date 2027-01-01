@@ -1,6 +1,9 @@
 import SwiftUI
 import AVFoundation
 import WatchConnectivity
+#if canImport(WatchKit)
+import WatchKit
+#endif
 
 @main
 struct SaumaWatchApp: App {
@@ -94,9 +97,29 @@ final class WatchModel {
     var messages: [WatchMessage] = []
     var isRunning = false
     var isSending = false
+    var isStuck = false
+    var lastActivityKey: String?
     var draft = ""
     var status: String?
     var speakReplies = true
+    var stuckAlertsEnabled = true {
+        didSet {
+            defaults.set(stuckAlertsEnabled, forKey: "stuckAlertsEnabled")
+            if !isSyncingPrefs {
+                Task { await pushStuckPrefsToPhone() }
+            }
+        }
+    }
+    var stuckThresholdSeconds = 90 {
+        didSet {
+            defaults.set(stuckThresholdSeconds, forKey: "stuckThresholdSeconds")
+            if !isSyncingPrefs {
+                Task { await pushStuckPrefsToPhone() }
+            }
+        }
+    }
+    private var isSyncingPrefs = false
+    static let stuckThresholdSteps: [Int] = [30, 60, 90, 120, 180, 300]
     /// Speech loudness, 10% to 100%. This only scales speech under the watch's own volume (Digital Crown).
     var speechVolume: Float = 1.0 {
         didSet { defaults.set(Double(speechVolume), forKey: "speechVolume") }
@@ -139,6 +162,15 @@ final class WatchModel {
         }
         if defaults.object(forKey: "rate") != nil {
             rate = Float(defaults.double(forKey: "rate"))
+        }
+        if defaults.object(forKey: "stuckAlertsEnabled") != nil {
+            stuckAlertsEnabled = defaults.bool(forKey: "stuckAlertsEnabled")
+        }
+        if defaults.object(forKey: "stuckThresholdSeconds") != nil {
+            let saved = defaults.integer(forKey: "stuckThresholdSeconds")
+            if Self.stuckThresholdSteps.contains(saved) {
+                stuckThresholdSeconds = saved
+            }
         }
         if defaults.integer(forKey: "settingsVersion") < 2 {
             // One-time update: Tessa, pitch 1.3 and speed 100%, applied to stored settings too.
@@ -234,6 +266,7 @@ final class WatchModel {
             try check(reply)
             agents = reply.agents ?? []
             projects = reply.projects ?? []
+            applyStuckPrefs(from: reply)
             if selectedAgentId == nil || !agents.contains(where: { $0.id == selectedAgentId }) {
                 selectedAgentId = agents.first?.id
             }
@@ -242,6 +275,48 @@ final class WatchModel {
         } catch {
             status = error.localizedDescription
         }
+    }
+
+    func applyStuckPrefs(from reply: WatchRelayReply) {
+        isSyncingPrefs = true
+        defer { isSyncingPrefs = false }
+        if let enabled = reply.stuckAlertsEnabled {
+            stuckAlertsEnabled = enabled
+        }
+        if let seconds = reply.stuckThresholdSeconds, Self.stuckThresholdSteps.contains(seconds) {
+            stuckThresholdSeconds = seconds
+        }
+    }
+
+    func pushStuckPrefsToPhone() async {
+        _ = try? await link.request(WatchRelayRequest(
+            action: .setStuckPrefs,
+            stuckAlertsEnabled: stuckAlertsEnabled,
+            stuckThresholdSeconds: stuckThresholdSeconds
+        ))
+    }
+
+    func stepStuckThreshold(by stepDelta: Int) {
+        let idx = Self.stuckThresholdSteps.firstIndex(of: stuckThresholdSeconds) ?? 2
+        let next = min(Self.stuckThresholdSteps.count - 1, max(0, idx + stepDelta))
+        stuckThresholdSeconds = Self.stuckThresholdSteps[next]
+    }
+
+    static func formatDuration(_ seconds: Int) -> String {
+        if seconds < 60 { return "\(seconds)s" }
+        let mins = seconds / 60
+        let secs = seconds % 60
+        return secs == 0 ? "\(mins)m" : "\(mins)m \(secs)s"
+    }
+
+    private func playHaptic(_ kind: String) {
+        #if canImport(WatchKit)
+        switch kind {
+        case "success": WKInterfaceDevice.current().play(.success)
+        case "failure": WKInterfaceDevice.current().play(.failure)
+        default: break
+        }
+        #endif
     }
 
     func loadChat() async {
@@ -268,6 +343,11 @@ final class WatchModel {
             try check(reply)
             messages = reply.messages ?? []
             isRunning = reply.isRunning ?? false
+            lastActivityKey = reply.activityKey
+            applyStuckPrefs(from: reply)
+            if !isRunning {
+                isStuck = false
+            }
         } catch {
             status = error.localizedDescription
         }
@@ -298,23 +378,74 @@ final class WatchModel {
         }
     }
 
-    /// Polls the conversation until the agent finishes, then reads the reply aloud.
+    /// Polls the conversation until the agent finishes, warning if output stalls past the threshold.
     private func waitForReply() async {
         let previousLastId = messages.last?.id
-        for _ in 0..<45 {
+        var previousKey = lastActivityKey
+        var lastProgressAt = Date()
+        var alertedStuck = false
+        isStuck = false
+
+        while true {
             try? await Task.sleep(for: .seconds(2))
             await refreshMessages()
+
+            if lastActivityKey != previousKey {
+                previousKey = lastActivityKey
+                lastProgressAt = Date()
+                isStuck = false
+                alertedStuck = false
+            }
+
             if !isRunning,
                let last = messages.last,
                !last.isUser,
                last.isComplete,
                last.id != previousLastId {
+                isStuck = false
                 status = nil
+                playHaptic("success")
                 if speakReplies { speak(last.text) }
                 return
             }
+
+            if !isRunning && !isSending {
+                isStuck = false
+                status = nil
+                return
+            }
+
+            let idle = Int(Date().timeIntervalSince(lastProgressAt))
+            if idle >= stuckThresholdSeconds {
+                isStuck = true
+                status = "No output for \(Self.formatDuration(idle)) — agent may be stuck."
+                if stuckAlertsEnabled && !alertedStuck {
+                    alertedStuck = true
+                    playHaptic("failure")
+                    if speakReplies { speak("Agent may be stuck.") }
+                }
+            }
+
+            // Hard safety stop at 15 minutes so polling never runs forever if watch stays open.
+            if idle >= 900 {
+                return
+            }
         }
-        status = "Still working. Open the chat again in a moment."
+    }
+
+    func stopTurn() async {
+        guard let id = conversationId else { return }
+        status = "Stopping…"
+        do {
+            let reply = try await link.request(WatchRelayRequest(action: .cancel, conversationId: id))
+            try check(reply)
+            isStuck = false
+            isRunning = false
+            status = "Stop requested."
+            await refreshMessages()
+        } catch {
+            status = error.localizedDescription
+        }
     }
 
     func toggleSpeech() {
@@ -569,13 +700,37 @@ struct ChatView: View {
                             )
                             .id(message.id)
                     }
-                    if m.isRunning || m.isSending {
-                        ProgressView()
-                    }
-                    if let status = m.status {
-                        Text(status)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                    if m.isStuck {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("May be stuck", systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption2.bold())
+                                .foregroundStyle(.orange)
+                            if let status = m.status {
+                                Text(status)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Button(role: .destructive) {
+                                Task { await m.stopTurn() }
+                            } label: {
+                                Label("Stop", systemImage: "stop.fill")
+                                    .font(.caption2.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.red)
+                        }
+                        .padding(6)
+                        .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 8))
+                    } else {
+                        if m.isRunning || m.isSending {
+                            ProgressView()
+                        }
+                        if let status = m.status {
+                            Text(status)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .padding(.horizontal, 4)
@@ -673,6 +828,14 @@ struct SettingsView: View {
                 stepRow("Speed", "\(m.speedPercent)%",
                         minus: { m.changeRate(by: -5) }, plus: { m.changeRate(by: 5) })
                 Text("Speech loudness scales the watch volume, so the Digital Crown still sets the overall level.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Section("Alerts") {
+                Toggle("Stuck alerts", isOn: $m.stuckAlertsEnabled)
+                stepRow("Stuck after", WatchModel.formatDuration(m.stuckThresholdSeconds),
+                        minus: { m.stepStuckThreshold(by: -1) }, plus: { m.stepStuckThreshold(by: 1) })
+                Text("Warns with a wrist tap if a running agent stops sending output.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

@@ -42,7 +42,10 @@ struct SettingsAndDiagnosticsSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                }
 
+                // 2. Notifications & Stuck Detection
+                Section {
                     Toggle(isOn: $viewModel.notificationsEnabled) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Task Completion Alerts")
@@ -51,6 +54,26 @@ struct SettingsAndDiagnosticsSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+
+                    Toggle(isOn: $viewModel.stuckAlertsEnabled) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Stuck Agent Alerts")
+                            Text("Warn on iPhone & Apple Watch when an active agent stops producing output")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    Picker("Stuck Threshold", selection: $viewModel.stuckThreshold) {
+                        ForEach(AGStuckThreshold.allCases) { threshold in
+                            Text(threshold.displayName).tag(threshold)
+                        }
+                    }
+                    .disabled(!viewModel.stuckAlertsEnabled)
+                } header: {
+                    Text("Notifications & Stuck Detection")
+                } footer: {
+                    Text("Use a shorter threshold (30s–1m) on fast computers, or a longer one (3m–5m) if your agent runs heavy builds or deep reasoning.")
                 }
 
                 // 2. About Sauma & Privacy (App Store compliant)

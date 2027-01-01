@@ -19,6 +19,10 @@ public struct WatchRelayRequest: Codable, Sendable {
         case messages
         /// Send a prompt, creating a conversation when none is given.
         case send
+        /// Stop/cancel an active ACP or Claude CLI turn.
+        case cancel
+        /// Update stuck-agent alert settings on the iPhone.
+        case setStuckPrefs
     }
 
     public var action: Action
@@ -26,19 +30,25 @@ public struct WatchRelayRequest: Codable, Sendable {
     public var projectId: String?
     public var conversationId: String?
     public var prompt: String?
+    public var stuckAlertsEnabled: Bool?
+    public var stuckThresholdSeconds: Int?
 
     public init(
         action: Action,
         agentId: String? = nil,
         projectId: String? = nil,
         conversationId: String? = nil,
-        prompt: String? = nil
+        prompt: String? = nil,
+        stuckAlertsEnabled: Bool? = nil,
+        stuckThresholdSeconds: Int? = nil
     ) {
         self.action = action
         self.agentId = agentId
         self.projectId = projectId
         self.conversationId = conversationId
         self.prompt = prompt
+        self.stuckAlertsEnabled = stuckAlertsEnabled
+        self.stuckThresholdSeconds = stuckThresholdSeconds
     }
 }
 
@@ -102,6 +112,10 @@ public struct WatchRelayReply: Codable, Sendable {
     public var conversationId: String?
     public var isRunning: Bool?
     public var messages: [WatchMessage]?
+    public var cancelled: Bool?
+    public var stuckAlertsEnabled: Bool?
+    public var stuckThresholdSeconds: Int?
+    public var activityKey: String?
 
     public init(
         ok: Bool,
@@ -111,7 +125,11 @@ public struct WatchRelayReply: Codable, Sendable {
         conversations: [WatchConversation]? = nil,
         conversationId: String? = nil,
         isRunning: Bool? = nil,
-        messages: [WatchMessage]? = nil
+        messages: [WatchMessage]? = nil,
+        cancelled: Bool? = nil,
+        stuckAlertsEnabled: Bool? = nil,
+        stuckThresholdSeconds: Int? = nil,
+        activityKey: String? = nil
     ) {
         self.ok = ok
         self.error = error
@@ -121,6 +139,10 @@ public struct WatchRelayReply: Codable, Sendable {
         self.conversationId = conversationId
         self.isRunning = isRunning
         self.messages = messages
+        self.cancelled = cancelled
+        self.stuckAlertsEnabled = stuckAlertsEnabled
+        self.stuckThresholdSeconds = stuckThresholdSeconds
+        self.activityKey = activityKey
     }
 
     public static func failure(_ message: String) -> WatchRelayReply {

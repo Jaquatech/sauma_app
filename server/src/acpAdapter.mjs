@@ -304,13 +304,15 @@ class AcpProcessClient {
   request(method, params = {}, timeoutMs = 120000) {
     const id = this.nextRpcId++;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        if (this.pending.has(id)) {
-          this.pending.delete(id);
-          reject(new Error(`ACP request timeout: ${method}`));
-        }
-      }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
+      const makeTimer = () =>
+        setTimeout(() => {
+          if (this.pending.has(id)) {
+            this.pending.delete(id);
+            reject(new Error(`ACP request timeout: ${method}`));
+          }
+        }, timeoutMs);
+      const timer = makeTimer();
+      this.pending.set(id, { resolve, reject, timer, timeoutMs, method });
       try {
         this._sendRaw({ jsonrpc: "2.0", id, method, params });
       } catch (err) {
@@ -319,6 +321,18 @@ class AcpProcessClient {
         reject(err);
       }
     });
+  }
+
+  _touchPendingTimers() {
+    for (const [id, waiter] of this.pending.entries()) {
+      clearTimeout(waiter.timer);
+      waiter.timer = setTimeout(() => {
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          waiter.reject(new Error(`ACP request timeout: ${waiter.method}`));
+        }
+      }, waiter.timeoutMs || 120000);
+    }
   }
 
   _handleIncoming(msg) {
@@ -338,6 +352,7 @@ class AcpProcessClient {
 
     // Notification
     if (msg.id === undefined && msg.method === "session/update") {
+      this._touchPendingTimers();
       this.onUpdate?.(msg.params?.update || msg.params || {});
       return;
     }
@@ -576,10 +591,14 @@ export class AcpManager {
 
     try {
       const client = await this._ensureClient(row);
-      await client.request("session/prompt", {
-        sessionId: client.remoteSessionId,
-        prompt: [{ type: "text", text: String(promptText || "") }],
-      });
+      await client.request(
+        "session/prompt",
+        {
+          sessionId: client.remoteSessionId,
+          prompt: [{ type: "text", text: String(promptText || "") }],
+        },
+        600000
+      );
       assistantMsg.isComplete = true;
       this.syncDb.upsertMessage(conversationId, assistantMsg);
       this.syncDb.setSessionRunState(
@@ -598,6 +617,39 @@ export class AcpManager {
       this.activeTurns.delete(conversationId);
     }
     return { ok: true };
+  }
+
+  cancelTurn(conversationId) {
+    const client = this.clients.get(conversationId);
+    const turn = this.activeTurns.get(conversationId);
+    const hadActive = Boolean(client || turn);
+
+    if (client && !client.exited) {
+      try {
+        client._sendRaw({
+          jsonrpc: "2.0",
+          method: "session/cancel",
+          params: { sessionId: client.remoteSessionId || "default" },
+        });
+      } catch {
+        // Ignore write errors during cancel
+      }
+      client.dispose();
+      this.clients.delete(conversationId);
+    }
+
+    if (turn) {
+      turn.text = turn.text
+        ? `${turn.text}\n\n*(Stopped from Sauma)*`
+        : "*(Stopped from Sauma)*";
+      turn.isComplete = true;
+      this.syncDb.upsertMessage(conversationId, turn);
+      this.activeTurns.delete(conversationId);
+    }
+
+    this.syncDb.setSessionRunState(conversationId, "RUN_STATE_IDLE");
+    this.logBuffer?.push("INFO", `Cancelled ACP turn for ${conversationId}`);
+    return { ok: true, cancelled: hadActive };
   }
 
   deleteSession(conversationId) {
