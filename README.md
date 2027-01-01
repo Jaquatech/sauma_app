@@ -1,9 +1,12 @@
 # Sauma
 
-**Sauma** (`si.sauma.app`) is a native SwiftUI iPhone client and MIT-licensed local companion bridge (`sauma-bridge`) by **Jan Romppanen** for controlling coding and desktop agents running on your own Mac, Windows, or Linux computer.
+**Sauma** (`si.sauma.app`) is a native SwiftUI **iPhone, iPad, and Apple Watch** client and MIT-licensed local companion bridge (`sauma-bridge`) by **Jan Romppanen** for controlling coding and desktop agents running on your own Mac, Windows, or Linux computer.
 
+- **App Store:** https://apps.apple.com/app/sauma/id6850374668
 - **Website & Privacy Policy:** https://sauma.si · https://sauma.si/privacy
-- **One-Scan Terminal QR Pairing:** `sauma-bridge` prints a short-lived `sauma://pair?v=1&...` QR code verified with a SHA-256 server fingerprint.
+- **Apple Watch Companion (`watchOS 11+`):** Pick an agent and project on your wrist, dictate messages (say *"send"* or *"lähetä"* to submit hands-free), and listen to spoken replies with customizable voice gender, language, pitch, and speed.
+- **Stuck Agent Alerts & Remote Stop:** Configurable inactivity watchdog (`30s` – `5m`, synced across iPhone, iPad, iOS System Settings, and Apple Watch) alerts you if a running agent stops producing output, with one-tap remote **Stop** for ACP & Claude CLI turns.
+- **One-Scan Terminal QR Pairing:** `sauma-bridge` prints a short-lived `sauma://pair?v=1&...` QR code verified with a SHA-256 server fingerprint (reprint anytime via `npx -y github:Jaquatech/sauma_app -qr`).
 - **SQLite Delta Sync:** Backed by Node's built-in `node:sqlite` (`sauma-sync.sqlite`) with monotonic `seq` events and bottom-anchored SwiftUI chat scrolling (no scroll jumps during streaming).
 - **Zero-Cloud Privacy:** Direct device-to-computer connection over LAN, Tailscale, or Cloudflare Tunnel. Non-secret host settings stay on-device (`Application Support/SaumaVault/`), pairing tokens stay in the **iOS Keychain**, and everything can be cleared anytime via **Settings → Privacy & Reset → Remove All Settings**.
 

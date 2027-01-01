@@ -77,6 +77,75 @@ final class WatchRelay: NSObject, WCSessionDelegate, @unchecked Sendable {
     @MainActor
     private func perform(_ request: WatchRelayRequest) async throws -> WatchRelayReply {
         guard let vm = viewModel else { throw RelayError.notReady }
+
+        if request.action == .setStuckPrefs {
+            if let enabled = request.stuckAlertsEnabled {
+                vm.stuckAlertsEnabled = enabled
+            }
+            if let seconds = request.stuckThresholdSeconds {
+                vm.stuckThreshold = AGStuckThreshold.nearest(to: seconds)
+            }
+            return WatchRelayReply(
+                ok: true,
+                stuckAlertsEnabled: vm.stuckAlertsEnabled,
+                stuckThresholdSeconds: vm.stuckThreshold.rawValue
+            )
+        }
+
+        if vm.isDemoMode {
+            switch request.action {
+            case .catalog:
+                return WatchRelayReply(
+                    ok: true,
+                    agents: vm.agents.filter { $0.isUsable }.map { WatchAgent(id: $0.id, name: $0.name) },
+                    projects: vm.projects.map { WatchProject(id: $0.id, name: $0.name, agentId: $0.agentId) },
+                    stuckAlertsEnabled: vm.stuckAlertsEnabled,
+                    stuckThresholdSeconds: vm.stuckThreshold.rawValue
+                )
+            case .recent:
+                let filtered = vm.conversations.filter {
+                    request.projectId == nil || request.projectId?.isEmpty == true || $0.projectId == request.projectId
+                }
+                return WatchRelayReply(
+                    ok: true,
+                    conversations: filtered.prefix(8).map {
+                        WatchConversation(id: $0.id, title: $0.displayTitle, isRunning: $0.isRunning)
+                    }
+                )
+            case .messages:
+                guard let id = request.conversationId, !id.isEmpty else { throw RelayError.missing("conversation") }
+                guard let snapshot = vm.demoSnapshot(for: id) else {
+                    return WatchRelayReply(ok: true, conversationId: id, isRunning: false, messages: [])
+                }
+                let messages = snapshot.messages.suffix(12).map {
+                    WatchMessage(id: $0.id, role: $0.role, text: $0.text, isComplete: $0.isComplete ?? true)
+                }
+                return WatchRelayReply(
+                    ok: true,
+                    conversationId: id,
+                    isRunning: snapshot.conversation.isRunning,
+                    messages: Array(messages),
+                    stuckAlertsEnabled: vm.stuckAlertsEnabled,
+                    stuckThresholdSeconds: vm.stuckThreshold.rawValue,
+                    activityKey: AppViewModel.activityFingerprint(for: snapshot)
+                )
+            case .send:
+                let prompt = request.prompt?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                guard !prompt.isEmpty else { throw RelayError.missing("prompt") }
+                let id = try await vm.sendDemoWatchMessage(
+                    conversationId: request.conversationId,
+                    projectId: request.projectId,
+                    agentId: request.agentId,
+                    prompt: prompt
+                )
+                return WatchRelayReply(ok: true, conversationId: id)
+            case .cancel:
+                return WatchRelayReply(ok: true, conversationId: request.conversationId, isRunning: false, cancelled: true)
+            case .setStuckPrefs:
+                break
+            }
+        }
+
         if vm.currentClient == nil {
             await vm.connectAndRefresh()
         }

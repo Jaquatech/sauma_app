@@ -14,7 +14,7 @@ import { refreshTailscaleStatus, buildPairingHosts } from "./tailscale.mjs";
 
 const args = process.argv.slice(2);
 if (args.includes("--help") || args.includes("-h")) {
-  console.log(`Sauma Bridge v1.2.0 — Universal ACP & Local Companion Bridge for Sauma iOS
+  console.log(`Sauma Bridge v1.2.2 — Universal ACP & Local Companion Bridge for Sauma iOS
 
 Usage:
   sauma-bridge [options]
@@ -194,7 +194,7 @@ server.listen(config.port, config.host, async () => {
   });
 
   console.log("=========================================================");
-  console.log(" Sauma Bridge v1.2.0 (Universal ACP + Local Sync Daemon)");
+  console.log(" Sauma Bridge v1.2.2 (Universal ACP + Local Sync Daemon)");
   console.log("=========================================================");
   console.log(` Machine:     ${config.machineName}`);
   console.log(` Listening:   http://${config.host}:${actualPort}`);

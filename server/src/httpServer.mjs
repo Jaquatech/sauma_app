@@ -373,7 +373,7 @@ export function createBridgeServer({
         sendJson(res, 200, {
           ok: true,
           service: "sauma-bridge",
-          version: "1.2.0",
+          version: "1.2.2",
           machineName: config.machineName,
           serverFingerprint: config.serverFingerprint,
           requiresAuth: true,
@@ -524,7 +524,7 @@ export function createBridgeServer({
         sendJson(res, 200, {
           machineName: config.machineName,
           platform: process.platform,
-          bridgeVersion: "1.2.0",
+          bridgeVersion: "1.2.2",
           serverFingerprint: config.serverFingerprint,
           activeInstance,
           instances,

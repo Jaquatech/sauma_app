@@ -247,6 +247,51 @@ public final class AppViewModel {
         recordClientLog("INFO", "Entered offline Demo Mode")
     }
 
+    public func demoSnapshot(for id: String) -> ConversationSnapshot? {
+        demoSnapshots[id]
+    }
+
+    public func sendDemoWatchMessage(
+        conversationId: String?,
+        projectId: String?,
+        agentId: String?,
+        prompt: String
+    ) async throws -> String {
+        if let id = conversationId, !id.isEmpty, let snap = demoSnapshots[id] {
+            let now = ISO8601DateFormatter().string(from: Date())
+            let nextIdx = snap.messages.count
+            let userMsg = AGMessage(id: "\(id)_u_\(nextIdx)", stepIndex: nextIdx, role: "user", text: prompt, createdAt: now)
+            let replyMsg = AGMessage(
+                id: "\(id)_a_\(nextIdx + 1)",
+                stepIndex: nextIdx + 1,
+                role: "assistant",
+                text: "Demo reply from \(agentDisplayName(for: snap.conversation.agentId)): received '\(prompt)'.",
+                model: snap.conversation.agentId,
+                createdAt: now
+            )
+            let updated = ConversationSnapshot(
+                conversation: snap.conversation,
+                messages: snap.messages + [userMsg, replyMsg],
+                artifacts: snap.artifacts,
+                seq: (snap.seq ?? 0) + 2
+            )
+            demoSnapshots[id] = updated
+            if selectedConversationId == id {
+                activeSnapshot = updated
+            }
+            return id
+        }
+        let created = try await createNewChat(
+            projectId: projectId,
+            agentId: agentId,
+            title: nil,
+            model: .defaultModel,
+            prompt: prompt,
+            attachments: []
+        )
+        return created.id
+    }
+
     public func exitDemoMode() {
         stopStream()
         isDemoMode = false

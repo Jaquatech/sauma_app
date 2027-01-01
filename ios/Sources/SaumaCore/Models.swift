@@ -717,7 +717,7 @@ public enum AppVersion {
     public static let publisher = "Jan Romppanen"
     public static let websiteURL = URL(string: "https://sauma.si")!
     public static let privacyPolicyURL = URL(string: "https://sauma.si/privacy")!
-    public static let bridgeCommand = "npx -y sauma-bridge"
+    public static let bridgeCommand = "npx -y github:Jaquatech/sauma_app"
 }
 
 public struct AGLSInstance: Codable, Sendable, Identifiable, Equatable {
